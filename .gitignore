@@ -1,0 +1,5 @@
+data/
+*.exe
+*.exe~
+/officegym
+dist/
