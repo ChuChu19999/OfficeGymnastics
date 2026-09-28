@@ -3,7 +3,9 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -18,52 +20,54 @@ import (
 	"github.com/USER/OfficeGymnastics/internal/state"
 )
 
+const (
+	installFileName = "officegymnastics"
+	daemonEnv       = "OFFICEGYM_DAEMON"
+)
+
 func main() {
-	configPath := flag.String("config", "", "путь к config.json (по умолчанию рядом с программой)")
-	installAutostart := flag.Bool("install-autostart", false, "добавить автозапуск в ~/.config/autostart без sudo")
-	removeAutostart := flag.Bool("remove-autostart", false, "убрать автозапуск из ~/.config/autostart")
+	configPath := flag.String("config", "", "внешний config.json только для отладки; по умолчанию используется встроенный")
+	uninstall := flag.Bool("uninstall", false, "убрать автозапуск и удалить установленную копию из профиля")
 	once := flag.Bool("once", false, "показать тестовое уведомление и выйти")
 	flag.Parse()
 
-	baseDir, err := appDir()
-	if err != nil {
-		fatalf("каталог программы: %v", err)
+	var (
+		cfg config.Config
+		err error
+	)
+	if *configPath != "" {
+		cfg, err = config.LoadFile(*configPath)
+	} else {
+		cfg, err = config.LoadEmbedded()
 	}
-	if *configPath == "" {
-		*configPath = filepath.Join(baseDir, "config.json")
-	}
-
-	cfg, err := config.Load(*configPath)
 	if err != nil {
 		fatalf("конфиг: %v", err)
 	}
 
-	if !filepath.IsAbs(cfg.StateFile) {
-		cfg.StateFile = filepath.Join(baseDir, cfg.StateFile)
+	dataDir, err := userDataDir()
+	if err != nil {
+		fatalf("каталог данных: %v", err)
+	}
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		fatalf("каталог данных: %v", err)
 	}
 
-	exe, err := os.Executable()
+	exe, err := currentExe()
 	if err != nil {
 		fatalf("путь к программе: %v", err)
 	}
-	exe, err = filepath.Abs(exe)
-	if err != nil {
-		fatalf("абсолютный путь: %v", err)
+
+	if *uninstall {
+		if err := uninstallApp(dataDir); err != nil {
+			fatalf("удаление: %v", err)
+		}
+		fmt.Println("фоновый процесс остановлен, автозапуск и копия в профиле удалены")
+		return
 	}
 
-	if *installAutostart {
-		if err := writeAutostart(exe, *configPath); err != nil {
-			fatalf("автозапуск: %v", err)
-		}
-		fmt.Println("автозапуск установлен")
-		return
-	}
-	if *removeAutostart {
-		if err := removeAutostartFile(); err != nil {
-			fatalf("удаление автозапуска: %v", err)
-		}
-		fmt.Println("автозапуск удалён")
-		return
+	installed, err := ensureInstalled(exe)
+	if err != nil {
+		fatalf("установка в профиль: %v", err)
 	}
 
 	sender := notify.Sender{ExpireSeconds: cfg.ExpireSeconds}
@@ -75,13 +79,29 @@ func main() {
 		return
 	}
 
-	lock, err := singleinstance.Acquire(filepath.Join(baseDir, "data", "officegym.lock"))
+	// Если запустили «установочную» копию — переключаемся на установленную.
+	if !samePath(exe, installed) {
+		if err := execInstalled(installed, os.Args[1:]); err != nil {
+			fatalf("запуск установленной копии: %v", err)
+		}
+		return
+	}
+
+	// Обычный запуск сразу уходит в фон; терминал можно закрыть.
+	if os.Getenv(daemonEnv) != "1" {
+		if err := detach(installed, os.Args[1:]); err != nil {
+			fatalf("запуск в фоне: %v", err)
+		}
+		return
+	}
+
+	lock, err := singleinstance.Acquire(filepath.Join(dataDir, "officegym.lock"))
 	if err != nil {
 		fatalf("%v", err)
 	}
 	defer lock.Release()
 
-	store := state.Open(cfg.StateFile)
+	store := state.Open(filepath.Join(dataDir, "state.json"))
 	snap, err := store.Load()
 	if err != nil {
 		fatalf("состояние: %v", err)
@@ -168,19 +188,94 @@ func canDeliver(cfg config.Config, sess session.Status) bool {
 	return true
 }
 
-func appDir() (string, error) {
+func currentExe() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
 	}
-	exe, err = filepath.EvalSymlinks(exe)
-	if err != nil {
-		return filepath.Dir(exe), nil
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
 	}
-	return filepath.Dir(exe), nil
+	return filepath.Abs(exe)
 }
 
-func writeAutostart(exe, configPath string) error {
+func userDataDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share", "officegymnastics"), nil
+}
+
+func installPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "bin", installFileName), nil
+}
+
+func ensureInstalled(current string) (string, error) {
+	target, err := installPath()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return "", err
+	}
+	if !samePath(current, target) {
+		if err := copyFile(current, target); err != nil {
+			return "", err
+		}
+	}
+	if err := os.Chmod(target, 0o755); err != nil {
+		return "", err
+	}
+	if err := writeAutostart(target); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	tmp := dst + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, dst)
+}
+
+func samePath(a, b string) bool {
+	a = filepath.Clean(a)
+	b = filepath.Clean(b)
+	return a == b
+}
+
+func execInstalled(path string, args []string) error {
+	cmd := exec.Command(path, args...)
+	cmd.Env = os.Environ()
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+func writeAutostart(exe string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -195,14 +290,61 @@ Type=Application
 Version=1.0
 Name=Office Gymnastics
 Comment=Напоминания о производственной гимнастике
-Exec=%s -config %s
+Exec=env %s=1 %s
 Icon=preferences-desktop-screensaver
 Terminal=false
 Categories=Utility;
 X-GNOME-Autostart-enabled=true
 StartupNotify=false
-`, desktopQuote(exe), desktopQuote(configPath))
+`, daemonEnv, desktopQuote(exe))
 	return os.WriteFile(path, []byte(content), 0o644)
+}
+
+func uninstallApp(dataDir string) error {
+	stopRunningDaemon(dataDir)
+	if err := removeAutostartFile(); err != nil {
+		return err
+	}
+	target, err := installPath()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	lockPath := filepath.Join(dataDir, "officegym.lock")
+	_ = os.Remove(lockPath)
+	return nil
+}
+
+func stopRunningDaemon(dataDir string) {
+	lockPath := filepath.Join(dataDir, "officegym.lock")
+	if data, err := os.ReadFile(lockPath); err == nil {
+		var pid int
+		if _, err := fmt.Sscanf(strings.TrimSpace(string(data)), "%d", &pid); err == nil && pid > 0 && pid != os.Getpid() {
+			terminatePID(pid)
+		}
+	}
+	// На случай, если lock устарел или процесс перезапускался.
+	_ = exec.Command("pkill", "-x", installFileName).Run()
+	time.Sleep(300 * time.Millisecond)
+	_ = exec.Command("pkill", "-9", "-x", installFileName).Run()
+}
+
+func terminatePID(pid int) {
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		return
+	}
+	_ = proc.Signal(syscall.SIGTERM)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := proc.Signal(syscall.Signal(0)); err != nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	_ = proc.Signal(syscall.SIGKILL)
 }
 
 func removeAutostartFile() error {

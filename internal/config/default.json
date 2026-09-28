@@ -28,6 +28,5 @@
     "defer_when_locked": true,
     "max_defer_minutes": 30,
     "require_unlocked": true
-  },
-  "state_file": "data/state.json"
+  }
 }

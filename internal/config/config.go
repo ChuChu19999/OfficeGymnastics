@@ -1,13 +1,16 @@
 package config
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
+
+//go:embed default.json
+var embeddedDefault []byte
 
 // WorkHours — окно рабочего дня, в котором разрешены уведомления.
 type WorkHours struct {
@@ -33,7 +36,7 @@ type SessionPolicy struct {
 	RequireUnlocked bool `json:"require_unlocked"`
 }
 
-// Config — пользовательские настройки напоминаний.
+// Config — настройки напоминаний (вшиваются в исполняемый файл при сборке).
 type Config struct {
 	Title             string        `json:"title"`
 	Message           string        `json:"message"`
@@ -45,49 +48,24 @@ type Config struct {
 	WorkHours         WorkHours     `json:"work_hours"`
 	Exceptions        []Exception   `json:"exceptions"`
 	Session           SessionPolicy `json:"session"`
-	StateFile         string        `json:"state_file"`
 }
 
-// Default возвращает настройки по умолчанию.
-func Default() Config {
-	return Config{
-		Title:             "Производственная гимнастика",
-		Message:           "Пора сделать производственную гимнастику!",
-		ExpireSeconds:     15,
-		CheckEverySeconds: 20,
-		IntervalMinutes:   60,
-		FixedTimes:        []string{"10:00", "12:30", "15:00", "17:00"},
-		WorkdaysOnly:      true,
-		WorkHours: WorkHours{
-			Enabled: true,
-			Start:   "09:00",
-			End:     "18:00",
-		},
-		Exceptions: nil,
-		Session: SessionPolicy{
-			RequireDisplay:  true,
-			SkipWhenLocked:  true,
-			DeferWhenLocked: true,
-			MaxDeferMinutes: 30,
-			RequireUnlocked: true,
-		},
-		StateFile: "data/state.json",
-	}
+// LoadEmbedded читает конфиг, встроенный в программу при сборке.
+func LoadEmbedded() (Config, error) {
+	return parse(embeddedDefault)
 }
 
-// Load читает JSON-конфиг; при отсутствии файла сохраняет шаблон по умолчанию.
-func Load(path string) (Config, error) {
-	cfg := Default()
+// LoadFile читает внешний JSON (только для отладки / особых случаев).
+func LoadFile(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if !os.IsNotExist(err) {
-			return cfg, fmt.Errorf("чтение конфига: %w", err)
-		}
-		if err := Save(path, cfg); err != nil {
-			return cfg, fmt.Errorf("создание конфига по умолчанию: %w", err)
-		}
-		return cfg, nil
+		return Config{}, fmt.Errorf("чтение конфига: %w", err)
 	}
+	return parse(data)
+}
+
+func parse(data []byte) (Config, error) {
+	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return cfg, fmt.Errorf("разбор конфига: %w", err)
 	}
@@ -95,21 +73,6 @@ func Load(path string) (Config, error) {
 		return cfg, err
 	}
 	return cfg, nil
-}
-
-// Save записывает конфиг в JSON с отступами.
-func Save(path string, cfg Config) error {
-	dir := filepath.Dir(path)
-	if dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
 // Validate проверяет формат полей расписания.
