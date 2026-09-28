@@ -172,6 +172,12 @@
 ## Развертывание на Astra Linux (без sudo)
 
 1. Скопируйте каталог `dist` пользователю, например в `~/OfficeGymnastics`.
+
+```bash
+mkdir -p ~/OfficeGymnastics
+cp -a dist/. ~/OfficeGymnastics/
+```
+
 2. Сделайте файл исполняемым:
 
 ```bash
