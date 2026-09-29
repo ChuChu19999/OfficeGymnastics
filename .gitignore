@@ -1,5 +1,19 @@
-*.exe
-*.exe~
-/officegym
-/officegymnastics
-packages/
+# Backend
+__pycache__/
+venv/
+.venv/
+.ruff_cache/
+.import_linter_cache/
+*.egg-info/
+*.pyc
+
+# ENV
+.env
+
+# IDE и редакторы
+.idea/
+.vscode/
+
+# Agent (.deb)
+agent/.build/
+agent/packages/

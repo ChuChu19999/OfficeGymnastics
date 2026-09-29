@@ -1,0 +1,190 @@
+[project]
+name = "office-notifications-backend"
+version = "1.0.0"
+requires-python = ">=3.11"
+description = "Office Notifications FastAPI backend"
+
+# --- Ruff ---
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = [
+  "alembic/versions",
+  "venv",
+  ".venv",
+]
+
+[tool.ruff.lint]
+select = [
+  "E",
+  "W",
+  "F",
+  "I",
+  "UP",
+  "B",
+  "SIM",
+  "TID",
+  "BLE",
+  "RUF",
+  "ARG",
+]
+ignore = [
+  "E501",
+  "RUF001",
+  "RUF002",
+  "RUF003",
+  "B008",
+  "UP037",
+]
+
+[tool.ruff.lint.flake8-unused-arguments]
+ignore-variadic-names = true
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401", "E402"]
+"alembic/env.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+  "api",
+  "core",
+  "models",
+  "repositories",
+  "schemas",
+  "services",
+  "utils",
+  "self_check",
+]
+combine-as-imports = true
+force-sort-within-sections = true
+no-lines-before = ["standard-library", "third-party", "first-party", "local-folder"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+docstring-code-format = true
+
+# --- basedpyright ---
+[tool.basedpyright]
+include = [
+  "api",
+  "core",
+  "models",
+  "repositories",
+  "schemas",
+  "services",
+  "utils",
+  "self_check",
+  "main.py",
+  "run.py",
+  "check.py",
+  "alembic_rewrite_schema.py",
+]
+exclude = [
+  "venv",
+  ".venv",
+  "alembic/versions",
+  "**/__pycache__",
+]
+pythonVersion = "3.11"
+venvPath = "."
+venv = "venv"
+typeCheckingMode = "standard"
+reportMissingImports = true
+reportMissingTypeStubs = false
+reportImportCycles = "none"
+reportUnusedImport = "error"
+reportUnusedClass = "error"
+reportUnusedFunction = "error"
+reportUnusedVariable = "error"
+reportUnusedCoroutine = "error"
+reportUnusedExcept = "error"
+reportUnusedExpression = "error"
+reportUnusedParameter = "none"
+
+# --- import-linter ---
+[tool.importlinter]
+root_packages = [
+  "api",
+  "core",
+  "models",
+  "repositories",
+  "schemas",
+  "services",
+  "utils",
+]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers: api -> services -> repositories -> models"
+type = "layers"
+layers = [
+  "api",
+  "services",
+  "repositories",
+  "models",
+]
+
+[[tool.importlinter.contracts]]
+name = "api must not import repositories / models / utils"
+type = "forbidden"
+source_modules = ["api"]
+forbidden_modules = ["repositories", "models", "utils"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "services must not import HTTP boundary"
+type = "forbidden"
+source_modules = ["services"]
+forbidden_modules = [
+  "api",
+  "fastapi",
+  "core.deps",
+  "httpx",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "repositories must not import upper layers or schemas"
+type = "forbidden"
+source_modules = ["repositories"]
+forbidden_modules = [
+  "api",
+  "services",
+  "schemas",
+  "fastapi",
+  "core.deps",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "schemas must not import services / repositories / api / core.deps"
+type = "forbidden"
+source_modules = ["schemas"]
+forbidden_modules = ["services", "repositories", "api", "core.deps"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "models must not import schemas or upper layers"
+type = "forbidden"
+source_modules = ["models"]
+forbidden_modules = ["schemas", "services", "repositories", "api"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "utils must not import services / api / repositories"
+type = "forbidden"
+source_modules = ["utils"]
+forbidden_modules = ["services", "api", "repositories"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "core must not import api / services / repositories / schemas (except deps)"
+type = "forbidden"
+source_modules = ["core"]
+forbidden_modules = ["api", "services", "repositories", "schemas"]
+allow_indirect_imports = true

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+# Миграция со старых версий: cron больше не используется.
+if [ -f /etc/crontab ]; then
+  sed -i '/BEGIN officegymnastics/,/END officegymnastics/d' /etc/crontab 2>/dev/null || true
+fi
+rm -f /etc/cron.d/officegymnastics /usr/lib/officegymnastics/cron-notify.sh
+exit 0

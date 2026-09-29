@@ -1,0 +1,12 @@
+{
+  "api_base_url": "http://127.0.0.1:8000",
+  "agent_token": "J7lTYuWwVoLH4tGa_3ZdRluJZ1wZD0RKXEYZ2gM0KYY",
+  "kinds": ["office_gymnastics"],
+  "poll_every_seconds": 60,
+  "expire_seconds": 15,
+  "session": {
+    "require_display": true,
+    "skip_when_locked": true,
+    "require_unlocked": true
+  }
+}

@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ -f /etc/crontab ]; then
+  sed -i '/BEGIN officegymnastics/,/END officegymnastics/d' /etc/crontab 2>/dev/null || true
+fi
+rm -f /etc/cron.d/officegymnastics
+# Остановить агенты пользователей при удалении пакета.
+pkill -x officegymnastics 2>/dev/null || true
+exit 0

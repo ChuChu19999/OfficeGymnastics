@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Office Gymnastics
+Comment=Агент desktop-уведомлений
+Exec=/usr/bin/officegymnastics
+Terminal=false
+X-GNOME-Autostart-enabled=true
+Hidden=false

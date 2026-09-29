@@ -1,0 +1,84 @@
+from __future__ import annotations
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any, cast
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
+from api import api_router
+from core.config import settings
+from core.exception_handlers import business_logic_exception_handler
+from core.exceptions import BusinessLogicError
+from core.responses import ORJSONResponse
+from core.swagger import setup_swagger_ui
+from self_check import assert_all_self_checks
+from utils.app_version import get_app_version
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Запустить и остановить приложение."""
+    assert_all_self_checks()
+    yield
+
+
+app = FastAPI(
+    title="Office Notifications API",
+    description=(
+        "Сервис доставки desktop-уведомлений на рабочие места. "
+        "Виды уведомлений универсальны: производственная гимнастика — один из kind."
+    ),
+    version=get_app_version(),
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url="/api/openapi.json",
+    default_response_class=ORJSONResponse,
+)
+
+
+def _fix_file_upload_schemas(node: Any) -> None:
+    """Заменить contentMediaType на format=binary — иначе Swagger UI рисует текстовое поле."""
+    if isinstance(node, dict):
+        if "contentMediaType" in node and node.get("type") in (None, "string"):
+            node.pop("contentMediaType", None)
+            node["type"] = "string"
+            node["format"] = "binary"
+        for value in node.values():
+            _fix_file_upload_schemas(value)
+    elif isinstance(node, list):
+        for item in node:
+            _fix_file_upload_schemas(item)
+
+
+def custom_openapi() -> dict[str, Any]:
+    """Закэшировать OpenAPI-схему и зафиксировать версию 3.0.2 для локального Swagger UI."""
+    if app.openapi_schema:
+        return app.openapi_schema
+
+    openapi_schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+    )
+    openapi_schema["openapi"] = "3.0.2"
+    _fix_file_upload_schemas(openapi_schema)
+    app.openapi_schema = openapi_schema
+    return app.openapi_schema
+
+
+app.openapi = custom_openapi
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ALLOWED_ORIGINS,
+    allow_credentials=settings.CORS_ALLOW_CREDENTIALS,
+    allow_methods=settings.CORS_ALLOW_METHODS,
+    allow_headers=settings.CORS_ALLOW_HEADERS,
+)
+
+app.add_exception_handler(BusinessLogicError, cast(Any, business_logic_exception_handler))
+app.include_router(api_router)
+
+setup_swagger_ui(app)
