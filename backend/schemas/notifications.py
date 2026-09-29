@@ -231,44 +231,113 @@ class ExclusionResponse(BaseModel):
     updated_at: datetime
 
 
-class AgentTickRequest(BaseModel):
+class AgentDeliveryItem(BaseModel):
+    kind_code: str = Field(description="Код вида.")
+    kind_name: str = Field(description="Название вида.")
+    delivery_id: UUID = Field(description="Id записи доставки (идемпотентность события).")
+    payload_id: UUID = Field(description="Id содержимого; для скачивания картинки.")
+    title: str
+    body: str
+    image_url: str | None = Field(description="Относительный URL картинки, если есть.")
+    image_checksum: str | None
+    slot_at: datetime = Field(description="Минутный слот / время события.")
+    priority: str = Field(default="normal", description="normal | urgent — urgent обходит gate на агенте.")
+
+
+class AgentRegisterRequest(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
                 {
                     "username": "ivanov",
                     "hostname": "ws-ivanov",
+                    "callback_base_url": "http://10.20.30.40:9876",
                     "kinds": ["office_gymnastics"],
                 }
             ]
         }
     )
 
-    username: str = Field(..., min_length=1, max_length=255, description="Логин пользователя на рабочей станции.")
-    hostname: str = Field(..., min_length=1, max_length=255, description="Имя хоста рабочей станции.")
+    username: str = Field(..., min_length=1, max_length=255, description="Логин ОС на рабочей станции.")
+    hostname: str = Field(..., min_length=1, max_length=255, description="Имя хоста.")
+    callback_base_url: str = Field(
+        ...,
+        min_length=1,
+        max_length=512,
+        description="Базовый URL агента для webhook, например http://10.20.30.40:9876",
+    )
     kinds: list[str] = Field(
         default_factory=list,
-        description="Коды kinds для фильтра. Пустой список — все активные виды.",
+        description="Коды kinds, которые агент принимает. Пустой список — все виды.",
     )
 
 
-class AgentDeliveryItem(BaseModel):
-    kind_code: str = Field(description="Код вида.")
-    kind_name: str = Field(description="Название вида.")
-    delivery_id: UUID = Field(description="Id записи доставки (идемпотентность слота).")
-    payload_id: UUID = Field(description="Id содержимого; для скачивания картинки.")
-    title: str
-    body: str
-    image_url: str | None = Field(description="Относительный URL картинки, если есть.")
-    image_checksum: str | None
-    slot_at: datetime = Field(description="Минутный слот, за который выдано уведомление.")
-
-
-class AgentTickResponse(BaseModel):
-    items: list[AgentDeliveryItem] = Field(
-        description="Не больше одного уведомления: агент не показывает следующее, пока открыто предыдущее."
+class AgentRegisterResponse(BaseModel):
+    id: UUID = Field(description="Id регистрации.")
+    username: str
+    hostname: str
+    callback_base_url: str
+    kinds: list[str]
+    last_seen_at: datetime
+    pending: list[AgentDeliveryItem] = Field(
+        description="Недоставленные (не ack) уведомления за TTL — показать сразу после старта."
     )
-    server_time: datetime = Field(description="Локальное серверное время без timezone.")
+    server_time: datetime
+
+
+class AgentUnregisterRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=255)
+    hostname: str = Field(..., min_length=1, max_length=255)
+
+
+class AgentAckRequest(BaseModel):
+    delivery_ids: list[UUID] = Field(
+        ...,
+        min_length=1,
+        description="Id доставок, которые агент успешно показал (pending с register).",
+    )
+
+
+class AgentAckResponse(BaseModel):
+    acked: int = Field(description="Сколько доставок помечено как ack.")
+
+
+class BroadcastCreate(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "kind_code": "rocket_alert",
+                    "payload_id": None,
+                    "priority": "urgent",
+                }
+            ]
+        }
+    )
+
+    kind_code: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="Код вида (например rocket_alert). Должен существовать в notification_kinds.",
+    )
+    payload_id: UUID | None = Field(
+        default=None,
+        description="Конкретный payload. null — первый активный payload вида.",
+    )
+    priority: str = Field(
+        default="urgent",
+        description="Приоритет в webhook: urgent обходит gate на агенте.",
+    )
+
+
+class BroadcastResponse(BaseModel):
+    event_key: str = Field(description="Ключ события для идемпотентности.")
+    kind_code: str
+    targeted: int = Field(description="Сколько агентов попало под рассылку.")
+    delivered: int = Field(description="Сколько webhook вернули 200.")
+    pending: int = Field(description="Сколько осталось без ack (offline / ошибка).")
+    server_time: datetime
 
 
 class HealthResponse(BaseModel):

@@ -1,13 +1,18 @@
 from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from fastapi.responses import Response
 from core.deps import DbSession, require_agent_token
 from core.responses import build_binary_response
 from schemas.notifications import (
-    AgentTickRequest,
-    AgentTickResponse,
+    AgentAckRequest,
+    AgentAckResponse,
+    AgentRegisterRequest,
+    AgentRegisterResponse,
+    AgentUnregisterRequest,
+    BroadcastCreate,
+    BroadcastResponse,
     ExclusionCreate,
     ExclusionResponse,
     HealthResponse,
@@ -163,17 +168,52 @@ async def create_exclusion(body: ExclusionCreate, db: DbSession):
 
 
 @router_v1.post(
-    "/agent/tick",
-    response_model=AgentTickResponse,
-    summary="Тик агента: что показать сейчас",
+    "/broadcasts",
+    response_model=BroadcastResponse,
+    summary="Срочная рассылка (webhook push)",
     description=(
-        "Вызывается агентом с рабочих мест. Заголовок X-Agent-Token — если задан AGENT_SHARED_TOKEN. "
-        "Сервер сам решает по расписанию и исключениям, что вернуть в items."
+        "Создать событие (например ракетная опасность) и сразу разослать POST /v1/notify "
+        "всем зарегистрированным агентам с учётом kinds и exclusions."
+    ),
+)
+async def create_broadcast(body: BroadcastCreate, db: DbSession) -> BroadcastResponse:
+    return await svc.create_broadcast(db, body)
+
+
+@router_v1.post(
+    "/agents/register",
+    response_model=AgentRegisterResponse,
+    summary="Регистрация агента для webhook",
+    description=(
+        "Агент сообщает callback_base_url (http://IP:port). Сервер пушит уведомления туда. "
+        "В ответе — pending (не ack за TTL)."
     ),
     dependencies=[Depends(require_agent_token)],
 )
-async def agent_tick(body: AgentTickRequest, db: DbSession) -> AgentTickResponse:
-    return await svc.agent_tick(db, body)
+async def agents_register(body: AgentRegisterRequest, db: DbSession) -> AgentRegisterResponse:
+    return await svc.register_agent(db, body)
+
+
+@router_v1.post(
+    "/agents/unregister",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Снять регистрацию агента",
+    description="Мягкое удаление callback при выходе агента.",
+    dependencies=[Depends(require_agent_token)],
+)
+async def agents_unregister(body: AgentUnregisterRequest, db: DbSession) -> None:
+    await svc.unregister_agent(db, body)
+
+
+@router_v1.post(
+    "/agents/ack",
+    response_model=AgentAckResponse,
+    summary="Подтвердить показ pending",
+    description="После register агент показывает pending и подтверждает delivery_ids.",
+    dependencies=[Depends(require_agent_token)],
+)
+async def agents_ack(body: AgentAckRequest, db: DbSession) -> AgentAckResponse:
+    return await svc.ack_deliveries(db, body)
 
 
 @router_v1.get(

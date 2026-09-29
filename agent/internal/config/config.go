@@ -20,12 +20,14 @@ type SessionPolicy struct {
 
 // Config — настройки агента (вшиваются в бинарник; расписание и тексты — на сервере).
 type Config struct {
-	APIBaseURL       string        `json:"api_base_url"`
-	AgentToken       string        `json:"agent_token"`
-	Kinds            []string      `json:"kinds"`
-	PollEverySeconds int           `json:"poll_every_seconds"`
-	ExpireSeconds    int           `json:"expire_seconds"`
-	Session          SessionPolicy `json:"session"`
+	APIBaseURL             string        `json:"api_base_url"`
+	AgentToken             string        `json:"agent_token"`
+	Kinds                  []string      `json:"kinds"`
+	ListenHost             string        `json:"listen_host"`
+	ListenPort             int           `json:"listen_port"`
+	ReregisterEverySeconds int           `json:"reregister_every_seconds"`
+	ExpireSeconds          int           `json:"expire_seconds"`
+	Session                SessionPolicy `json:"session"`
 }
 
 // LoadEmbedded читает конфиг, встроенный в программу при сборке.
@@ -61,8 +63,20 @@ func (c Config) Validate() error {
 	if c.ExpireSeconds <= 0 {
 		return fmt.Errorf("expire_seconds должен быть > 0")
 	}
-	if c.PollEverySeconds <= 0 {
-		return fmt.Errorf("poll_every_seconds должен быть > 0")
+	if c.ListenPort <= 0 || c.ListenPort > 65535 {
+		return fmt.Errorf("listen_port должен быть в диапазоне 1..65535")
+	}
+	if c.ReregisterEverySeconds <= 0 {
+		return fmt.Errorf("reregister_every_seconds должен быть > 0")
 	}
 	return nil
+}
+
+// ListenAddr возвращает host:port для HTTP-приёмника webhook.
+func (c Config) ListenAddr() string {
+	host := strings.TrimSpace(c.ListenHost)
+	if host == "" {
+		host = "0.0.0.0"
+	}
+	return fmt.Sprintf("%s:%d", host, c.ListenPort)
 }

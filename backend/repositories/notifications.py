@@ -5,6 +5,7 @@ from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
 from models.notification import (
+    AgentRegistration,
     NotificationDelivery,
     NotificationExclusion,
     NotificationFile,
@@ -159,27 +160,6 @@ async def create_exclusion(db: AsyncSession, entity: NotificationExclusion) -> N
     return entity
 
 
-async def list_deliveries_for_slot(
-    db: AsyncSession,
-    *,
-    kind_ids: list[UUID],
-    username: str,
-    hostname: str,
-    slot_at: datetime,
-) -> list[NotificationDelivery]:
-    """Вернуть доставки слота для набора видов и агента."""
-    if not kind_ids:
-        return []
-    query = select(NotificationDelivery).where(
-        NotificationDelivery.kind_id.in_(kind_ids),
-        NotificationDelivery.username == username,
-        NotificationDelivery.hostname == hostname,
-        NotificationDelivery.slot_at == slot_at,
-    )
-    query = filter_not_deleted(query, NotificationDelivery.deleted_at)
-    return await execute_scalars_all(db, query)
-
-
 async def create_delivery(db: AsyncSession, entity: NotificationDelivery) -> NotificationDelivery:
     """Создать запись доставки."""
     await add_and_flush(db, entity)
@@ -212,3 +192,90 @@ async def list_payloads(db: AsyncSession, kind_id: UUID | None = None) -> list[N
         query = query.where(NotificationPayload.kind_id == kind_id)
     query = query.order_by(NotificationPayload.created_at.desc())
     return await execute_scalars_all(db, query)
+
+
+async def get_registration_by_user_host(
+    db: AsyncSession,
+    *,
+    username: str,
+    hostname: str,
+) -> AgentRegistration | None:
+    """Вернуть активную регистрацию агента по username+hostname."""
+    query = select(AgentRegistration).where(
+        AgentRegistration.username == username,
+        AgentRegistration.hostname == hostname,
+    )
+    query = filter_not_deleted(query, AgentRegistration.deleted_at)
+    return await execute_scalar_one_or_none(db, query)
+
+
+async def list_active_registrations(db: AsyncSession) -> list[AgentRegistration]:
+    """Вернуть все активные регистрации агентов."""
+    query = select(AgentRegistration)
+    query = filter_not_deleted(query, AgentRegistration.deleted_at)
+    query = query.order_by(AgentRegistration.last_seen_at.desc())
+    return await execute_scalars_all(db, query)
+
+
+async def create_registration(db: AsyncSession, entity: AgentRegistration) -> AgentRegistration:
+    """Создать регистрацию агента."""
+    await add_and_flush(db, entity)
+    await refresh_entity(db, entity)
+    return entity
+
+
+async def list_pending_deliveries_for_agent(
+    db: AsyncSession,
+    *,
+    username: str,
+    hostname: str,
+    since: datetime,
+) -> list[NotificationDelivery]:
+    """Вернуть не ack доставки агента новее since (с payload и kind)."""
+    query = (
+        select(NotificationDelivery)
+        .options(
+            selectinload(NotificationDelivery.kind),
+            selectinload(NotificationDelivery.payload).selectinload(NotificationPayload.file),
+        )
+        .where(
+            NotificationDelivery.username == username,
+            NotificationDelivery.hostname == hostname,
+            NotificationDelivery.acked_at.is_(None),
+            NotificationDelivery.created_at >= since,
+        )
+    )
+    query = filter_not_deleted(query, NotificationDelivery.deleted_at)
+    query = query.order_by(NotificationDelivery.created_at.asc())
+    return await execute_scalars_all(db, query)
+
+
+async def get_deliveries_by_ids(
+    db: AsyncSession,
+    delivery_ids: list[UUID],
+) -> list[NotificationDelivery]:
+    """Вернуть доставки по списку id."""
+    if not delivery_ids:
+        return []
+    query = select(NotificationDelivery).where(NotificationDelivery.id.in_(delivery_ids))
+    query = filter_not_deleted(query, NotificationDelivery.deleted_at)
+    return await execute_scalars_all(db, query)
+
+
+async def get_delivery_by_event(
+    db: AsyncSession,
+    *,
+    kind_id: UUID,
+    username: str,
+    hostname: str,
+    event_key: str,
+) -> NotificationDelivery | None:
+    """Вернуть доставку по уникальному ключу события."""
+    query = select(NotificationDelivery).where(
+        NotificationDelivery.kind_id == kind_id,
+        NotificationDelivery.username == username,
+        NotificationDelivery.hostname == hostname,
+        NotificationDelivery.event_key == event_key,
+    )
+    query = filter_not_deleted(query, NotificationDelivery.deleted_at)
+    return await execute_scalar_one_or_none(db, query)

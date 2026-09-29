@@ -1,6 +1,7 @@
 from __future__ import annotations
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Any, cast
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +13,7 @@ from core.exceptions import BusinessLogicError
 from core.responses import ORJSONResponse
 from core.swagger import setup_swagger_ui
 from self_check import assert_all_self_checks
+from services.schedule_runner import schedule_loop
 from utils.app_version import get_app_version
 
 
@@ -19,7 +21,15 @@ from utils.app_version import get_app_version
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Запустить и остановить приложение."""
     assert_all_self_checks()
-    yield
+    stop = asyncio.Event()
+    task = asyncio.create_task(schedule_loop(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 app = FastAPI(

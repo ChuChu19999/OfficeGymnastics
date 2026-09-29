@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"os/signal"
 	"os/user"
+	"strings"
 	"syscall"
 	"time"
 
@@ -14,11 +18,11 @@ import (
 	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/imagecache"
 	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/notify"
 	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/session"
+	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/webhook"
 )
 
 func main() {
 	configPath := flag.String("config", "", "внешний config.json только для отладки")
-	notifyFlag := flag.Bool("notify", false, "один тик API и выход")
 	once := flag.Bool("once", false, "тестовое уведомление без API")
 	flag.Parse()
 
@@ -38,78 +42,100 @@ func main() {
 	sender := notify.Sender{ExpireSeconds: cfg.ExpireSeconds}
 	gate := &notify.Gate{}
 
-	switch {
-	case *once:
+	if *once {
 		if err := sender.Show("Office Gymnastics", "Тестовое уведомление агента", ""); err != nil {
 			fatalf("уведомление: %v", err)
 		}
 		fmt.Println("тестовое уведомление отправлено")
-	case *notifyFlag:
-		if err := runNotify(cfg, sender, gate); err != nil {
-			fmt.Printf("error: %v\n", err)
-			os.Exit(1)
-		}
-	default:
-		runDaemon(cfg, sender, gate)
+		return
 	}
+
+	runDaemon(cfg, sender, gate)
 }
 
 func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
-	fmt.Printf("agent started: poll every %ds, api=%s\n", cfg.PollEverySeconds, cfg.APIBaseURL)
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	client := api.New(cfg.APIBaseURL, cfg.AgentToken)
+	username := currentUsername()
+	hostname, _ := os.Hostname()
 
-	ticker := time.NewTicker(time.Duration(cfg.PollEverySeconds) * time.Second)
+	deliver := func(item api.DeliveryItem) error {
+		return showItem(cfg, client, sender, gate, item)
+	}
+
+	handler := webhook.NewNotifyHandler(cfg.AgentToken, deliver)
+	serverErr := make(chan error, 1)
+	go func() {
+		serverErr <- webhook.ListenAndServe(cfg.ListenAddr(), handler)
+	}()
+
+	// Дать слушателю подняться перед первой регистрацией.
+	time.Sleep(200 * time.Millisecond)
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	doRegister := func() {
+		callback, err := callbackBaseURL(cfg)
+		if err != nil {
+			fmt.Printf("register skip: %v\n", err)
+			return
+		}
+		resp, err := client.Register(api.RegisterRequest{
+			Username:        username,
+			Hostname:        hostname,
+			CallbackBaseURL: callback,
+			Kinds:           cfg.Kinds,
+		})
+		if err != nil {
+			fmt.Printf("register error: %v\n", err)
+			return
+		}
+		fmt.Printf("registered: callback=%s pending=%d\n", callback, len(resp.Pending))
+		var acked []string
+		for _, item := range resp.Pending {
+			if err := deliver(item); err != nil {
+				fmt.Printf("pending %s: %v\n", item.DeliveryID, err)
+				continue
+			}
+			acked = append(acked, item.DeliveryID)
+		}
+		if err := client.Ack(acked); err != nil {
+			fmt.Printf("ack error: %v\n", err)
+		}
+	}
+
+	doRegister()
+	ticker := time.NewTicker(time.Duration(cfg.ReregisterEverySeconds) * time.Second)
 	defer ticker.Stop()
 
-	if err := runNotify(cfg, sender, gate); err != nil {
-		fmt.Printf("error: %v\n", err)
-	}
+	fmt.Printf("agent started: webhook %s, api=%s\n", cfg.ListenAddr(), cfg.APIBaseURL)
 
 	for {
 		select {
-		case <-stop:
+		case <-ctx.Done():
+			_ = client.Unregister(username, hostname)
 			fmt.Println("agent stopped")
 			return
+		case err := <-serverErr:
+			fatalf("webhook server: %v", err)
 		case <-ticker.C:
-			if err := runNotify(cfg, sender, gate); err != nil {
-				fmt.Printf("error: %v\n", err)
-			}
+			doRegister()
 		}
 	}
 }
 
-func runNotify(cfg config.Config, sender notify.Sender, gate *notify.Gate) error {
-	if gate.Busy() {
-		fmt.Println("skipped: previous notification still open")
-		return nil
+func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate *notify.Gate, item api.DeliveryItem) error {
+	urgent := strings.EqualFold(item.Priority, "urgent")
+	if gate.Busy() && !urgent {
+		return fmt.Errorf("skipped: previous notification still open")
 	}
 
 	sess := session.Inspect()
-	if !canDeliver(cfg, sess) {
-		fmt.Printf("skipped: session display=%v locked=%v known=%v (%s)\n",
-			sess.HasDisplay, sess.Locked, sess.KnownLock, sess.Detail)
-		return nil
+	if !canDeliver(cfg, sess) && !urgent {
+		return fmt.Errorf("skipped: session display=%v locked=%v (%s)",
+			sess.HasDisplay, sess.Locked, sess.Detail)
 	}
 
-	username := currentUsername()
-	hostname, _ := os.Hostname()
-	client := api.New(cfg.APIBaseURL, cfg.AgentToken)
-	resp, err := client.Tick(api.TickRequest{
-		Username: username,
-		Hostname: hostname,
-		Kinds:    cfg.Kinds,
-	})
-	if err != nil {
-		return err
-	}
-	if len(resp.Items) == 0 {
-		fmt.Println("nothing")
-		return nil
-	}
-
-	// Одно уведомление за раз: tick не вызываем, пока gate занят, на сервере — не больше одного item.
-	item := resp.Items[0]
 	imagePath := ""
 	if item.ImageURL != "" {
 		data, contentType, err := client.DownloadImage(item.ImageURL)
@@ -137,6 +163,51 @@ func runNotify(cfg config.Config, sender notify.Sender, gate *notify.Gate) error
 	gate.Hold(time.Duration(cfg.ExpireSeconds) * time.Second)
 	fmt.Printf("shown: %s (%s)\n", item.KindCode, item.DeliveryID)
 	return nil
+}
+
+func callbackBaseURL(cfg config.Config) (string, error) {
+	ip, err := detectLocalIP(cfg.APIBaseURL)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("http://%s:%d", ip, cfg.ListenPort), nil
+}
+
+func detectLocalIP(apiBaseURL string) (string, error) {
+	u, err := url.Parse(apiBaseURL)
+	if err != nil {
+		return "", fmt.Errorf("api_base_url: %w", err)
+	}
+	host := u.Hostname()
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := u.Port()
+	if port == "" {
+		if u.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	conn, err := net.DialTimeout("udp", net.JoinHostPort(host, port), 2*time.Second)
+	if err != nil {
+		// Fallback: любой исходящий маршрут.
+		conn, err = net.DialTimeout("udp", "8.8.8.8:80", 2*time.Second)
+		if err != nil {
+			return "", fmt.Errorf("определение IP: %w", err)
+		}
+	}
+	defer conn.Close()
+	addr, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || addr.IP == nil {
+		return "", fmt.Errorf("не удалось определить локальный IP")
+	}
+	ip := addr.IP.To4()
+	if ip == nil {
+		ip = addr.IP
+	}
+	return ip.String(), nil
 }
 
 func canDeliver(cfg config.Config, sess session.Status) bool {

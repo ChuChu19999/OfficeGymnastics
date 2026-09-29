@@ -17,14 +17,7 @@ type Client struct {
 	HTTP    *http.Client
 }
 
-// TickRequest — тело POST /api/v1/agent/tick.
-type TickRequest struct {
-	Username string   `json:"username"`
-	Hostname string   `json:"hostname"`
-	Kinds    []string `json:"kinds"`
-}
-
-// DeliveryItem — одно уведомление к показу.
+// DeliveryItem — одно уведомление к показу (webhook или pending из register).
 type DeliveryItem struct {
 	KindCode      string `json:"kind_code"`
 	KindName      string `json:"kind_name"`
@@ -35,12 +28,27 @@ type DeliveryItem struct {
 	ImageURL      string `json:"image_url"`
 	ImageChecksum string `json:"image_checksum"`
 	SlotAt        string `json:"slot_at"`
+	Priority      string `json:"priority"`
 }
 
-// TickResponse — ответ tick.
-type TickResponse struct {
-	Items      []DeliveryItem `json:"items"`
-	ServerTime string         `json:"server_time"`
+// RegisterRequest — тело POST /api/v1/agents/register.
+type RegisterRequest struct {
+	Username        string   `json:"username"`
+	Hostname        string   `json:"hostname"`
+	CallbackBaseURL string   `json:"callback_base_url"`
+	Kinds           []string `json:"kinds"`
+}
+
+// RegisterResponse — ответ register с pending.
+type RegisterResponse struct {
+	ID              string         `json:"id"`
+	Username        string         `json:"username"`
+	Hostname        string         `json:"hostname"`
+	CallbackBaseURL string         `json:"callback_base_url"`
+	Kinds           []string       `json:"kinds"`
+	LastSeenAt      string         `json:"last_seen_at"`
+	Pending         []DeliveryItem `json:"pending"`
+	ServerTime      string         `json:"server_time"`
 }
 
 // New создаёт клиент с таймаутом.
@@ -52,37 +60,69 @@ func New(baseURL, token string) *Client {
 	}
 }
 
-// Tick запрашивает уведомления для текущего пользователя/хоста.
-func (c *Client) Tick(req TickRequest) (TickResponse, error) {
-	var out TickResponse
-	body, err := json.Marshal(req)
-	if err != nil {
-		return out, err
+func (c *Client) doJSON(method, path string, body any, out any) error {
+	var reader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(data)
 	}
-	httpReq, err := http.NewRequest(http.MethodPost, c.BaseURL+"/api/v1/agent/tick", bytes.NewReader(body))
+	httpReq, err := http.NewRequest(method, c.BaseURL+path, reader)
 	if err != nil {
-		return out, err
+		return err
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		httpReq.Header.Set("Content-Type", "application/json")
+	}
 	if c.Token != "" {
 		httpReq.Header.Set("X-Agent-Token", c.Token)
 	}
 	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {
-		return out, err
+		return err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return out, err
+		return err
 	}
 	if resp.StatusCode >= 300 {
-		return out, fmt.Errorf("tick HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+		return fmt.Errorf("%s %s HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))
 	}
-	if err := json.Unmarshal(data, &out); err != nil {
-		return out, fmt.Errorf("разбор tick: %w", err)
+	if out == nil || resp.StatusCode == http.StatusNoContent || len(data) == 0 {
+		return nil
 	}
-	return out, nil
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("разбор %s: %w", path, err)
+	}
+	return nil
+}
+
+// Register регистрирует callback агента и возвращает pending.
+func (c *Client) Register(req RegisterRequest) (RegisterResponse, error) {
+	var out RegisterResponse
+	err := c.doJSON(http.MethodPost, "/api/v1/agents/register", req, &out)
+	return out, err
+}
+
+// Unregister снимает регистрацию агента.
+func (c *Client) Unregister(username, hostname string) error {
+	return c.doJSON(http.MethodPost, "/api/v1/agents/unregister", map[string]string{
+		"username": username,
+		"hostname": hostname,
+	}, nil)
+}
+
+// Ack подтверждает показ pending доставок.
+func (c *Client) Ack(deliveryIDs []string) error {
+	if len(deliveryIDs) == 0 {
+		return nil
+	}
+	return c.doJSON(http.MethodPost, "/api/v1/agents/ack", map[string]any{
+		"delivery_ids": deliveryIDs,
+	}, nil)
 }
 
 // DownloadImage скачивает картинку payload (относительный или абсолютный URL).

@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     AGENT_SHARED_TOKEN: str = ""
     APP_TIMEZONE: str = "Asia/Yekaterinburg"
 
+    # TTL недоставленных (не ack) уведомлений, отдаваемых при register.
+    PENDING_DELIVERY_TTL_HOURS: int = 24
+    # Таймаут HTTP POST webhook на агент.
+    AGENT_WEBHOOK_TIMEOUT_SECONDS: float = 5.0
+    # Интервал серверного прогона расписания (секунды).
+    SCHEDULE_TICK_INTERVAL_SECONDS: int = 60
+
     CERT_PATH: str = ""
 
 

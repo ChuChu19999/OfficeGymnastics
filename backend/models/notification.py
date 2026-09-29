@@ -140,16 +140,16 @@ class NotificationExclusion(BaseModel):
 
 
 class NotificationDelivery(BaseModel):
-    """Журнал доставки: один слот минуты на пользователя/хост/вид."""
+    """Журнал доставки: один event_key на пользователя/хост/вид (слот или broadcast)."""
 
     __tablename__ = "notification_deliveries"
     __table_args__ = (
         Index(
-            "uq_notification_deliveries_slot_active",
+            "uq_notification_deliveries_event_active",
             "kind_id",
             "username",
             "hostname",
-            "slot_at",
+            "event_key",
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
         ),
@@ -167,5 +167,33 @@ class NotificationDelivery(BaseModel):
     )
     username: Mapped[str] = mapped_column(String(255), nullable=False)
     hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    event_key: Mapped[str] = mapped_column(String(128), nullable=False)
     slot_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
     delivered_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
+    acked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    priority: Mapped[str] = mapped_column(String(32), nullable=False, default="normal")
+
+    kind: Mapped[NotificationKind] = relationship()
+    payload: Mapped[NotificationPayload] = relationship()
+
+
+class AgentRegistration(BaseModel):
+    """Онлайн-агент: callback для server-push webhook."""
+
+    __tablename__ = "agent_registrations"
+    __table_args__ = (
+        Index(
+            "uq_agent_registrations_host_user_active",
+            "username",
+            "hostname",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        {"schema": get_database_schema()},
+    )
+
+    username: Mapped[str] = mapped_column(String(255), nullable=False)
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    callback_base_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    kinds: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, default=list)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
