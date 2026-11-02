@@ -22,12 +22,18 @@ async def post_agent_notify(
         headers["X-Agent-Token"] = secret
     timeout = settings.AGENT_WEBHOOK_TIMEOUT_SECONDS
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        # trust_env=False: не ходить на LAN-агентов через корпоративный HTTP_PROXY
+        # (иначе часто получают 302 на страницу прокси вместо агента).
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False, follow_redirects=False) as client:
             response = await client.post(url, json=payload, headers=headers)
     except httpx.HTTPError as exc:
         logger.warning("webhook {} недоступен: {}", url, exc)
         return False
     if response.status_code == 200:
         return True
-    logger.warning("webhook {} ответил HTTP {}: {}", url, response.status_code, response.text[:200])
+    location = response.headers.get("location", "")
+    detail = response.text[:200]
+    if location:
+        detail = f"Location={location}; {detail}"
+    logger.warning("webhook {} ответил HTTP {}: {}", url, response.status_code, detail)
     return False

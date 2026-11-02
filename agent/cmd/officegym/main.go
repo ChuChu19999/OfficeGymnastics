@@ -43,10 +43,14 @@ func main() {
 	gate := &notify.Gate{}
 
 	if *once {
-		if err := sender.Show("Office Gymnastics", "Тестовое уведомление агента", ""); err != nil {
+		closed := make(chan struct{})
+		if err := sender.Show("Office Gymnastics", "Тестовое уведомление агента", "", func() {
+			close(closed)
+		}); err != nil {
 			fatalf("уведомление: %v", err)
 		}
-		fmt.Println("тестовое уведомление отправлено")
+		fmt.Println("тестовое уведомление отправлено, ожидаю закрытия...")
+		<-closed
 		return
 	}
 
@@ -59,7 +63,16 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 	hostname, _ := os.Hostname()
 
 	deliver := func(item api.DeliveryItem) error {
-		return showItem(cfg, client, sender, gate, item)
+		ackNow, err := showItem(cfg, client, sender, gate, item)
+		if err != nil {
+			return err
+		}
+		if ackNow {
+			if ackErr := client.Ack([]string{item.DeliveryID}); ackErr != nil {
+				fmt.Printf("ack error %s: %v\n", item.DeliveryID, ackErr)
+			}
+		}
+		return nil
 	}
 
 	handler := webhook.NewNotifyHandler(cfg.AgentToken, deliver)
@@ -91,16 +104,10 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 			return
 		}
 		fmt.Printf("registered: callback=%s pending=%d\n", callback, len(resp.Pending))
-		var acked []string
 		for _, item := range resp.Pending {
 			if err := deliver(item); err != nil {
 				fmt.Printf("pending %s: %v\n", item.DeliveryID, err)
-				continue
 			}
-			acked = append(acked, item.DeliveryID)
-		}
-		if err := client.Ack(acked); err != nil {
-			fmt.Printf("ack error: %v\n", err)
 		}
 	}
 
@@ -124,15 +131,20 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 	}
 }
 
-func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate *notify.Gate, item api.DeliveryItem) error {
+// showItem показывает уведомление. ackNow=true — сразу подтвердить на сервере (дубль);
+// иначе ack уйдёт при закрытии окна пользователем.
+func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate *notify.Gate, item api.DeliveryItem) (ackNow bool, err error) {
 	urgent := strings.EqualFold(item.Priority, "urgent")
-	if gate.Busy() && !urgent {
-		return fmt.Errorf("skipped: previous notification still open")
+	endHold, ok := gate.TryBegin(item.KindCode, item.PayloadID)
+	if !ok {
+		fmt.Printf("skipped duplicate open: %s/%s (%s)\n", item.KindCode, item.PayloadID, item.DeliveryID)
+		return true, nil
 	}
 
 	sess := session.Inspect()
 	if !canDeliver(cfg, sess) && !urgent {
-		return fmt.Errorf("skipped: session display=%v locked=%v (%s)",
+		endHold()
+		return false, fmt.Errorf("skipped: session display=%v locked=%v (%s)",
 			sess.HasDisplay, sess.Locked, sess.Detail)
 	}
 
@@ -157,12 +169,18 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 	if title == "" {
 		title = item.KindCode
 	}
-	if err := sender.Show(title, item.Body, imagePath); err != nil {
-		return fmt.Errorf("show %s: %w", item.KindCode, err)
+	onClosed := func() {
+		endHold()
+		if ackErr := client.Ack([]string{item.DeliveryID}); ackErr != nil {
+			fmt.Printf("ack on close %s: %v\n", item.DeliveryID, ackErr)
+		}
 	}
-	gate.Hold(time.Duration(cfg.ExpireSeconds) * time.Second)
+	if err := sender.Show(title, item.Body, imagePath, onClosed); err != nil {
+		endHold()
+		return false, fmt.Errorf("show %s: %w", item.KindCode, err)
+	}
 	fmt.Printf("shown: %s (%s)\n", item.KindCode, item.DeliveryID)
-	return nil
+	return false, nil
 }
 
 func callbackBaseURL(cfg config.Config) (string, error) {
@@ -179,9 +197,6 @@ func detectLocalIP(apiBaseURL string) (string, error) {
 		return "", fmt.Errorf("api_base_url: %w", err)
 	}
 	host := u.Hostname()
-	if host == "" {
-		host = "127.0.0.1"
-	}
 	port := u.Port()
 	if port == "" {
 		if u.Scheme == "https" {
@@ -190,24 +205,85 @@ func detectLocalIP(apiBaseURL string) (string, error) {
 			port = "80"
 		}
 	}
-	conn, err := net.DialTimeout("udp", net.JoinHostPort(host, port), 2*time.Second)
-	if err != nil {
-		// Fallback: любой исходящий маршрут.
-		conn, err = net.DialTimeout("udp", "8.8.8.8:80", 2*time.Second)
-		if err != nil {
-			return "", fmt.Errorf("определение IP: %w", err)
+	// Dial к API даёт IP исходящего интерфейса; при api на 127.0.0.1 это loopback —
+	// для webhook он бесполезен (сервер стучится сам в себя).
+	candidates := make([]string, 0, 3)
+	if host != "" && !isLoopbackHost(host) {
+		candidates = append(candidates, net.JoinHostPort(host, port))
+	}
+	candidates = append(candidates, "8.8.8.8:80", "1.1.1.1:80")
+	for _, dest := range candidates {
+		if ip, ok := dialLocalIP(dest); ok && !ip.IsLoopback() {
+			return ipToString(ip), nil
 		}
+	}
+	if ip, err := firstNonLoopbackIPv4(); err == nil {
+		return ip, nil
+	}
+	return "", fmt.Errorf("не удалось определить не-loopback IP для callback (api_base_url=%s)", apiBaseURL)
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" || h == "::1" {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
+func dialLocalIP(dest string) (net.IP, bool) {
+	conn, err := net.DialTimeout("udp", dest, 2*time.Second)
+	if err != nil {
+		return nil, false
 	}
 	defer conn.Close()
 	addr, ok := conn.LocalAddr().(*net.UDPAddr)
 	if !ok || addr.IP == nil {
-		return "", fmt.Errorf("не удалось определить локальный IP")
+		return nil, false
 	}
-	ip := addr.IP.To4()
-	if ip == nil {
-		ip = addr.IP
+	return addr.IP, true
+}
+
+func ipToString(ip net.IP) string {
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
 	}
-	return ip.String(), nil
+	return ip.String()
+}
+
+func firstNonLoopbackIPv4() (string, error) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return "", err
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip == nil || ip.IsLoopback() {
+				continue
+			}
+			if v4 := ip.To4(); v4 != nil {
+				return v4.String(), nil
+			}
+		}
+	}
+	return "", fmt.Errorf("нет активного IPv4")
 }
 
 func canDeliver(cfg config.Config, sess session.Status) bool {

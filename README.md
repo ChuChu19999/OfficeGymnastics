@@ -112,9 +112,10 @@ curl -X POST http://127.0.0.1:8000/api/v1/broadcasts \
 | `agent/internal/` | API-клиент, конфиг, webhook-приёмник, notify, session, кэш картинок |
 | `agent/packaging/` | desktop autostart, postinst, prerm |
 | `agent/build.sh` | Сборка `.deb` |
-| `agent/internal/config/default.json` | Вшиваемый конфиг: `api_base_url`, `agent_token`, `listen_port`, `kinds` |
+| `agent/internal/config/default.json` | Вшиваемый конфиг: `api_base_url`, `agent_token`, `listen_port`, `kinds`, `expire_seconds` (`0` — висит до закрытия) |
 
-Перед сборкой в `default.json` укажите адрес backend (`api_base_url`) и токен (= `AGENT_SHARED_TOKEN` на сервере).
+Перед сборкой в `default.json` укажите адрес backend (`api_base_url`) и токен (= `AGENT_SHARED_TOKEN` на сервере).  
+Даже если API на этой же машине, в callback уйдёт LAN-IP ПК (не `127.0.0.1`), чтобы сервер мог достучаться до webhook.
 
 По умолчанию агент — **демон**: HTTP-приёмник + register при старте и раз в `reregister_every_seconds` (обновление IP, не опрос уведомлений). Запускается из `/etc/xdg/autostart` при входе в сессию.
 
@@ -130,8 +131,6 @@ officegymnastics           # демон: webhook + register
 ```
 
 Отключить: убрать `/etc/xdg/autostart/officegymnastics.desktop` или `pkill -x officegymnastics`.
-
-Полноценный popup (`notify-send` / Fly) — только на Astra. На Windows проверяют backend, Swagger и HTML-превью.
 
 ## Структура
 

@@ -279,3 +279,30 @@ async def get_delivery_by_event(
     )
     query = filter_not_deleted(query, NotificationDelivery.deleted_at)
     return await execute_scalar_one_or_none(db, query)
+
+
+async def get_open_delivery(
+    db: AsyncSession,
+    *,
+    kind_id: UUID,
+    payload_id: UUID,
+    username: str,
+    hostname: str,
+    since: datetime,
+) -> NotificationDelivery | None:
+    """Вернуть незакрытую доставку с тем же kind+payload у агента (новее since)."""
+    query = (
+        select(NotificationDelivery)
+        .where(
+            NotificationDelivery.kind_id == kind_id,
+            NotificationDelivery.payload_id == payload_id,
+            NotificationDelivery.username == username,
+            NotificationDelivery.hostname == hostname,
+            NotificationDelivery.acked_at.is_(None),
+            NotificationDelivery.created_at >= since,
+        )
+        .order_by(NotificationDelivery.created_at.desc())
+        .limit(1)
+    )
+    query = filter_not_deleted(query, NotificationDelivery.deleted_at)
+    return await execute_scalar_one_or_none(db, query)

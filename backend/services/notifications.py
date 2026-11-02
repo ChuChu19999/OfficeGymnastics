@@ -369,20 +369,15 @@ def _is_excluded(
 
 
 async def _push_delivery(
-    db: AsyncSession,
     *,
     registration: AgentRegistration,
     kind: NotificationKind,
     payload: NotificationPayload,
     delivery: NotificationDelivery,
 ) -> bool:
-    """Отправить webhook агенту; при успехе проставить acked_at."""
+    """Отправить webhook агенту. acked_at ставит агент после закрытия окна."""
     item = _delivery_item(kind=kind, payload=payload, delivery=delivery)
-    ok = await post_agent_notify(registration.callback_base_url, _webhook_payload(item))
-    if ok:
-        delivery.acked_at = now_local()
-        await flush_entity(db)
-    return ok
+    return await post_agent_notify(registration.callback_base_url, _webhook_payload(item))
 
 
 async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentRegisterResponse:
@@ -480,6 +475,7 @@ async def _fan_out_to_registrations(
     """Создать доставки и пушить webhook. Вернуть (targeted, delivered, pending)."""
     registrations = await repo.list_active_registrations(db)
     exclusions = await repo.list_active_exclusions_for_kinds(db, [kind.id])
+    since = now - timedelta(hours=settings.PENDING_DELIVERY_TTL_HOURS)
     targeted = 0
     delivered = 0
     pending = 0
@@ -495,6 +491,28 @@ async def _fan_out_to_registrations(
         ):
             continue
         targeted += 1
+        # Тот же kind+payload ещё не закрыт — новую доставку не создаём (при необходимости
+        # только повторный push той же записи).
+        open_delivery = await repo.get_open_delivery(
+            db,
+            kind_id=kind.id,
+            payload_id=payload.id,
+            username=registration.username,
+            hostname=registration.hostname,
+            since=since,
+        )
+        if open_delivery is not None:
+            ok = await _push_delivery(
+                registration=registration,
+                kind=kind,
+                payload=payload,
+                delivery=open_delivery,
+            )
+            if ok:
+                delivered += 1
+            else:
+                pending += 1
+            continue
         delivery = NotificationDelivery(
             kind_id=kind.id,
             payload_id=payload.id,
@@ -521,7 +539,6 @@ async def _fan_out_to_registrations(
                 pending += 1
             continue
         ok = await _push_delivery(
-            db,
             registration=registration,
             kind=kind,
             payload=payload,

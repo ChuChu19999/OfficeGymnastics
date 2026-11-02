@@ -365,12 +365,12 @@ class AgentAckRequest(BaseModel):
     delivery_ids: list[UUID] = Field(
         ...,
         min_length=1,
-        description="Какие уведомления из списка pending уже показали сотруднику.",
+        description="Какие доставки сотрудник закрыл (или дубли, которые не нужно показывать снова).",
     )
 
 
 class AgentAckResponse(BaseModel):
-    acked: int = Field(description="Сколько показов записали как успешные.")
+    acked: int = Field(description="Сколько доставок отметили как закрытые.")
 
 
 class BroadcastCreate(BaseModel):
@@ -409,7 +409,9 @@ class BroadcastResponse(BaseModel):
     event_key: str = Field(description="Номер этой рассылки (чтобы не продублировать одно и то же).")
     kind_code: str = Field(description="Какой вид разослали.")
     targeted: int = Field(description="Скольким компьютерам пытались отправить.")
-    delivered: int = Field(description="Сколько компьютеров приняли уведомление.")
+    delivered: int = Field(
+        description="Сколько агентов приняли webhook (новая доставка или повтор незакрытого того же kind+payload).",
+    )
     pending: int = Field(description="Сколько не приняли (выключены, нет сети и т.п.).")
     server_time: datetime = Field(description="Время на сервере в момент рассылки.")
 

@@ -60,8 +60,8 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.APIBaseURL) == "" {
 		return fmt.Errorf("api_base_url не должен быть пустым")
 	}
-	if c.ExpireSeconds <= 0 {
-		return fmt.Errorf("expire_seconds должен быть > 0")
+	if c.ExpireSeconds < 0 {
+		return fmt.Errorf("expire_seconds должен быть >= 0 (0 — до закрытия пользователем)")
 	}
 	if c.ListenPort <= 0 || c.ListenPort > 65535 {
 		return fmt.Errorf("listen_port должен быть в диапазоне 1..65535")

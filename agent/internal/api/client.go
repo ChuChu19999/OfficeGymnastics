@@ -115,7 +115,7 @@ func (c *Client) Unregister(username, hostname string) error {
 	}, nil)
 }
 
-// Ack подтверждает показ pending доставок.
+// Ack подтверждает закрытие/снятие доставки (после закрытия окна или дубля).
 func (c *Client) Ack(deliveryIDs []string) error {
 	if len(deliveryIDs) == 0 {
 		return nil
