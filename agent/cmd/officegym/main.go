@@ -58,6 +58,12 @@ func main() {
 }
 
 func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
+	if err := imagecache.Clear(); err != nil {
+		fmt.Printf("warn: очистка кэша картинок: %v\n", err)
+	} else {
+		fmt.Println("image cache cleared")
+	}
+
 	client := api.New(cfg.APIBaseURL, cfg.AgentToken)
 	username := currentUsername()
 	hostname, _ := os.Hostname()

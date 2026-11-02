@@ -2,6 +2,7 @@ package notify
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -20,6 +21,7 @@ type Sender struct {
 
 // Show показывает уведомление. onClosed вызывается один раз, когда окно закрыто
 // (пользователем, по таймауту или если наблюдение за D-Bus недоступно).
+// При наличии imagePath — превью (image-path) и действие «Открыть изображение».
 func (s Sender) Show(title, message, imagePath string, onClosed func()) error {
 	done := onceFunc(onClosed)
 	expire := s.ExpireSeconds
@@ -48,19 +50,72 @@ func (s Sender) notifySend(title, message, imagePath string, expireSec int, onCl
 	if err != nil {
 		return err
 	}
+	hasImage := false
+	if imagePath != "" {
+		if _, err := os.Stat(imagePath); err == nil {
+			hasImage = true
+		}
+	}
+
+	if hasImage {
+		return s.notifySendWithImage(path, title, message, imagePath, expireSec, onClosed)
+	}
+	return s.notifySendPlain(path, title, message, expireSec, onClosed)
+}
+
+func (s Sender) notifySendWithImage(
+	notifySendPath, title, message, imagePath string,
+	expireSec int,
+	onClosed func(),
+) error {
+	body := message
+	if body == "" {
+		body = "Нажмите на уведомление, чтобы посмотреть изображение полностью"
+	} else if !strings.Contains(strings.ToLower(body), "открыть изображение") {
+		body = body + "\n\nНажмите «Открыть изображение», чтобы посмотреть полностью"
+	}
+	args := []string{
+		"--app-name=OfficeGymnastics",
+		"--urgency=normal",
+		fmt.Sprintf("--expire-time=%d", expireSec*1000),
+		"--hint=string:image-path:" + imagePath,
+		"--icon=" + imagePath,
+		// default — клик по пузырьку; на части DE дополнительно рисуется кнопка.
+		"--action=default=Открыть изображение",
+		title,
+		body,
+	}
+	cmd := exec.Command(notifySendPath, args...)
+	cmd.Env = os.Environ()
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stdout
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() {
+		defer onClosed()
+		_ = cmd.Wait()
+		for _, line := range strings.Split(stdout.String(), "\n") {
+			if strings.TrimSpace(line) == "default" {
+				openImage(imagePath)
+				return
+			}
+		}
+	}()
+	return nil
+}
+
+func (s Sender) notifySendPlain(notifySendPath, title, message string, expireSec int, onClosed func()) error {
 	args := []string{
 		"--app-name=OfficeGymnastics",
 		"--urgency=normal",
 		fmt.Sprintf("--expire-time=%d", expireSec*1000),
 		"--print-id",
+		title,
+		message,
 	}
-	if imagePath != "" {
-		if _, err := os.Stat(imagePath); err == nil {
-			args = append(args, "--icon="+imagePath)
-		}
-	}
-	args = append(args, title, message)
-	cmd := exec.Command(path, args...)
+	cmd := exec.Command(notifySendPath, args...)
 	cmd.Env = os.Environ()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -81,6 +136,22 @@ func (s Sender) notifySend(title, message, imagePath string, expireSec int, onCl
 	}
 	go waitNotificationClosed(uint32(id), timeout, onClosed)
 	return nil
+}
+
+func openImage(imagePath string) {
+	viewers := []string{"xdg-open", "fly-images", "gwenview", "eog", "feh", "ristretto"}
+	for _, name := range viewers {
+		bin, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		cmd := exec.Command(bin, imagePath)
+		cmd.Env = os.Environ()
+		if err := cmd.Start(); err == nil {
+			return
+		}
+	}
+	fmt.Printf("warn: не удалось открыть изображение %s (нет xdg-open/просмотрщика)\n", imagePath)
 }
 
 func waitNotificationClosed(id uint32, timeout time.Duration, onClosed func()) {

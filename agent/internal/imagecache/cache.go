@@ -21,6 +21,19 @@ func Dir() (string, error) {
 	return dir, nil
 }
 
+// Clear удаляет все файлы кэша картинок (каталог создаётся заново пустым).
+func Clear() error {
+	base, err := os.UserCacheDir()
+	if err != nil || base == "" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, "officegymnastics", "images")
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("очистка кэша картинок: %w", err)
+	}
+	return os.MkdirAll(dir, 0o755)
+}
+
 // Ensure сохраняет байты по checksum и возвращает путь к файлу.
 func Ensure(checksum string, data []byte, contentType string) (string, error) {
 	if checksum == "" {
