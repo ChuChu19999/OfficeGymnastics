@@ -25,7 +25,6 @@ SCHEDULE_ID = uuid.UUID("33333333-3333-3333-3333-333333333333")
 
 
 def upgrade() -> None:
-    op.execute(sa.text(f'CREATE SCHEMA IF NOT EXISTS "{SCHEMA}"'))
     op.create_table(
         "notification_kinds",
         sa.Column("id", sa.Uuid(), nullable=False),
