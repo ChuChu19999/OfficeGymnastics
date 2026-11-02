@@ -1,8 +1,19 @@
 from __future__ import annotations
+from typing import Any
 from urllib.parse import quote
-from fastapi.responses import ORJSONResponse, Response
+import orjson
+from starlette.responses import JSONResponse, Response
 
-__all__ = ["ORJSONResponse", "build_binary_response"]
+__all__ = ["OrjsonJSONResponse", "build_binary_response"]
+
+
+class OrjsonJSONResponse(JSONResponse):
+    """JSON через orjson для exception handlers (без response_model)."""
+
+    media_type = "application/json"
+
+    def render(self, content: Any) -> bytes:
+        return orjson.dumps(content, option=orjson.OPT_NON_STR_KEYS)
 
 
 def build_binary_response(

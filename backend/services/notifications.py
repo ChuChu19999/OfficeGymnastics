@@ -38,6 +38,7 @@ from schemas.notifications import (
     PayloadResponse,
     ScheduleCreate,
 )
+from utils.notification_preview_html import build_payload_preview_html
 
 
 def now_local() -> datetime:
@@ -114,6 +115,7 @@ def payload_to_response(payload: NotificationPayload) -> PayloadResponse:
         is_active=payload.is_active,
         valid_from=payload.valid_from,
         valid_to=payload.valid_to,
+        preview_url=f"/api/v1/payloads/{payload.id}/preview",
         created_at=payload.created_at,
         updated_at=payload.updated_at,
     )
@@ -191,8 +193,30 @@ async def require_payload_by_id(db: AsyncSession, payload_id: UUID) -> Notificat
     """Вернуть payload по id или NotFoundError."""
     entity = await repo.get_payload_by_id(db, payload_id)
     if entity is None:
-        raise NotFoundError("Payload не найден")
+        raise NotFoundError("Текст уведомления не найден")
     return entity
+
+
+async def build_payload_preview_page(db: AsyncSession, payload_id: UUID) -> str:
+    """Собрать HTML-страницу превью уведомления."""
+    payload = await require_payload_by_id(db, payload_id)
+    kind = await require_kind_by_id(db, payload.kind_id)
+    image_url = f"/api/v1/payloads/{payload.id}/image" if payload.file_id is not None else None
+    return build_payload_preview_html(
+        title=payload.title,
+        body=payload.body,
+        kind_name=kind.name,
+        kind_code=kind.code,
+        image_url=image_url,
+    )
+
+
+async def get_payload_image_content(db: AsyncSession, payload_id: UUID) -> tuple[bytes, str]:
+    """Вернуть байты картинки payload или NotFoundError."""
+    payload = await require_payload_by_id(db, payload_id)
+    if payload.file_id is None:
+        raise NotFoundError("У этого текста нет картинки")
+    return await get_file_content(db, payload.file_id)
 
 
 async def require_file_by_id(

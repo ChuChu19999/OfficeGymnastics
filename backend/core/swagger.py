@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 from core.logger import logger
-from core.responses import ORJSONResponse
+from core.responses import OrjsonJSONResponse
 
 try:
     import swagger_ui_bundle  # pyright: ignore[reportMissingImports]
@@ -34,7 +34,7 @@ def get_swagger_ui_html_local(*args: Any, **kwargs: Any) -> HTMLResponse:
 async def custom_swagger_ui_html(request: Request) -> Response:
     """Отдать локальный Swagger UI (без доступа в интернет)."""
     if not SWAGGER_UI_AVAILABLE:
-        return ORJSONResponse(
+        return OrjsonJSONResponse(
             status_code=503,
             content={"detail": "Swagger UI недоступен: swagger-ui-bundle не установлен"},
         )

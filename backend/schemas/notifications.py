@@ -27,44 +27,59 @@ class KindCreate(BaseModel):
         ...,
         min_length=1,
         max_length=64,
-        description="Уникальный машинный код вида. Агент фильтрует по этому коду (kinds).",
-        examples=["office_gymnastics"],
+        description=(
+            "Короткое имя вида латиницей, без пробелов. По нему система и программа на ПК "
+            "понимают, о чём речь. Примеры: office_gymnastics (гимнастика), rocket_alert (ракетная опасность). "
+            "Должно быть уникальным. Потом его уже не меняют."
+        ),
+        examples=["office_gymnastics", "rocket_alert"],
     )
     name: str = Field(
         ...,
         min_length=1,
         max_length=255,
-        description="Человекочитаемое название вида.",
+        description="Название по-русски, которое видят люди. Пример: «Производственная гимнастика».",
         examples=["Производственная гимнастика"],
     )
     description: str | None = Field(
         default=None,
-        description="Необязательное описание для администраторов.",
+        description="Пояснение для себя/коллег. На экран сотрудника не показывается. Можно не заполнять.",
     )
     is_active: bool = Field(
         default=True,
-        description="Если false — вид не участвует в тиках агента.",
+        description="Включён ли этот вид. Выключенный — сотрудникам не уходит.",
     )
 
 
 class KindUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=255, description="Новое название.")
-    description: str | None = Field(
-        default=None, description="Новое описание; null не очищает поле, передайте пустую строку при необходимости."
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Новое русское название. Не передавайте поле, если менять не нужно.",
     )
-    is_active: bool | None = Field(default=None, description="Включить/выключить вид.")
+    description: str | None = Field(
+        default=None,
+        description="Новое пояснение для админов. Не передавайте поле, если менять не нужно.",
+    )
+    is_active: bool | None = Field(
+        default=None,
+        description="Включить или выключить вид. Не передавайте поле, если менять не нужно.",
+    )
 
 
 class KindResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID = Field(description="Идентификатор вида.")
-    code: str = Field(description="Машинный код вида.")
-    name: str = Field(description="Название.")
-    description: str | None = Field(description="Описание.")
-    is_active: bool = Field(description="Активен ли вид.")
-    created_at: datetime
-    updated_at: datetime
+    code: str = Field(
+        description="Короткое имя вида латиницей (office_gymnastics, rocket_alert). По нему ищут вид в программе на ПК и в срочной рассылке.",
+    )
+    name: str = Field(description="Название по-русски.")
+    description: str | None = Field(description="Пояснение для админов. Может быть пустым.")
+    is_active: bool = Field(description="Включён ли вид.")
+    created_at: datetime = Field(description="Дата и время создания.")
+    updated_at: datetime = Field(description="Дата и время последнего изменения.")
 
 
 class PayloadCreate(BaseModel):
@@ -83,36 +98,55 @@ class PayloadCreate(BaseModel):
         }
     )
 
-    kind_id: UUID = Field(description="UUID вида из POST/GET /kinds.")
-    title: str = Field(..., min_length=1, max_length=255, description="Заголовок уведомления на экране.")
-    body: str = Field(..., min_length=1, description="Текст уведомления.")
-    is_active: bool = Field(default=True, description="Если false — этот текст не выбирается для показа.")
+    kind_id: UUID = Field(description="К какому виду относится текст. Берите id из списка видов.")
+    title: str = Field(
+        ...,
+        min_length=1,
+        max_length=255,
+        description="Заголовок всплывающего окна на экране сотрудника.",
+    )
+    body: str = Field(
+        ...,
+        min_length=1,
+        description="Текст, который увидит сотрудник.",
+    )
+    is_active: bool = Field(
+        default=True,
+        description="Можно ли показывать этот текст. Выключенный текст система не берёт.",
+    )
     valid_from: datetime | None = Field(
         default=None,
-        description="С какого момента payload действует (локальное время). null — без ограничения.",
+        description="С какой даты и времени текст действует. Пусто — без ограничения «с».",
     )
     valid_to: datetime | None = Field(
         default=None,
-        description="До какого момента payload действует. null — без ограничения.",
+        description="До какой даты и времени текст действует. Пусто — без ограничения «до».",
     )
 
 
 class PayloadResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID = Field(description="Идентификатор содержимого. Нужен для загрузки файла.")
-    kind_id: UUID
-    file_id: UUID | None = Field(description="Id файла в notification_files, если прикреплён.")
-    title: str
-    body: str
-    file_content_type: str | None = Field(description="MIME файла, если прикреплён.")
-    file_checksum: str | None = Field(description="SHA-256 файла для кэша агента.")
-    has_file: bool = Field(default=False, description="Есть ли прикреплённый файл.")
-    is_active: bool
-    valid_from: datetime | None
-    valid_to: datetime | None
-    created_at: datetime
-    updated_at: datetime
+    id: UUID = Field(description="Идентификатор текста. Нужен, чтобы загрузить картинку или выбрать текст в рассылке.")
+    kind_id: UUID = Field(description="К какому виду привязан этот текст.")
+    file_id: UUID | None = Field(description="Идентификатор картинки, если её загрузили. Иначе пусто.")
+    title: str = Field(description="Заголовок на экране.")
+    body: str = Field(description="Текст на экране.")
+    file_content_type: str | None = Field(
+        description="Тип файла картинки, например image/png. Пусто, если картинки нет."
+    )
+    file_checksum: str | None = Field(
+        description="Контрольная сумма картинки — чтобы программа на ПК не качала одно и то же повторно."
+    )
+    has_file: bool = Field(default=False, description="Есть ли картинка у этого текста.")
+    is_active: bool = Field(description="Можно ли показывать этот текст.")
+    valid_from: datetime | None = Field(description="С какого момента действует. Пусто — без ограничения.")
+    valid_to: datetime | None = Field(description="До какого момента действует. Пусто — без ограничения.")
+    preview_url: str = Field(
+        description="Ссылка на превью в браузере. Откройте в новой вкладке, чтобы увидеть, как выглядит уведомление.",
+    )
+    created_at: datetime = Field(description="Когда создали.")
+    updated_at: datetime = Field(description="Когда меняли последний раз.")
 
 
 class ScheduleCreate(BaseModel):
@@ -133,50 +167,58 @@ class ScheduleCreate(BaseModel):
         }
     )
 
-    kind_id: UUID = Field(description="UUID вида уведомлений.")
+    kind_id: UUID = Field(description="Для какого вида это расписание. Берите id из списка видов.")
     mode: ScheduleModeField = Field(
         ...,
-        description="fixed_times — в указанные HH:MM; interval — каждые N минут от work_start.",
+        description=(
+            "Как считать время показа: fixed_times — в конкретные часы из списка; interval — регулярно каждые N минут."
+        ),
         examples=["fixed_times"],
     )
     fixed_times: list[str] = Field(
         default_factory=list,
-        description="Список времён HH:MM для mode=fixed_times. Для interval можно оставить [].",
+        description="Если mode = fixed_times: во сколько показывать, например 10:00, 12:30. Если interval — оставьте пустым списком.",
         examples=[["10:00", "12:30", "15:00", "17:00"]],
     )
     interval_minutes: int | None = Field(
         default=None,
         ge=1,
-        description="Шаг в минутах для mode=interval. Для fixed_times — null.",
+        description="Если mode = interval: каждые сколько минут показывать. Для fixed_times не нужно.",
     )
-    workdays_only: bool = Field(default=True, description="Только пн–пт.")
+    workdays_only: bool = Field(
+        default=True,
+        description="Только по будням (пн–пт). Выключите, если нужно и в выходные.",
+    )
     work_start: time | None = Field(
         default=None,
-        description="Начало окна (включительно). Для interval — точка отсчёта слотов.",
+        description="С какого времени дня можно показывать. Для interval отсюда же начинается отсчёт. Можно не указывать.",
         examples=["09:00:00"],
     )
     work_end: time | None = Field(
         default=None,
-        description="Конец окна (не включая). null — без ограничения по концу дня.",
+        description="До какого времени дня можно показывать. Можно не указывать.",
         examples=["18:00:00"],
     )
-    is_active: bool = Field(default=True, description="Участвует ли расписание в тиках.")
+    is_active: bool = Field(
+        default=True,
+        description="Включено ли это расписание.",
+    )
 
 
 class ScheduleResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    kind_id: UUID
-    mode: str
-    fixed_times: list[str]
-    interval_minutes: int | None
-    workdays_only: bool
-    work_start: time | None
-    work_end: time | None
-    is_active: bool
-    created_at: datetime
-    updated_at: datetime
+    id: UUID = Field(description="Идентификатор расписания.")
+    kind_id: UUID = Field(description="К какому виду относится.")
+    mode: str = Field(description="fixed_times — в заданные часы; interval — каждые N минут.")
+    fixed_times: list[str] = Field(description="Список времён показа (для fixed_times).")
+    interval_minutes: int | None = Field(description="Интервал в минутах (для interval).")
+    workdays_only: bool = Field(description="Только будни.")
+    work_start: time | None = Field(description="Начало дня для показа.")
+    work_end: time | None = Field(description="Конец дня для показа.")
+    is_active: bool = Field(description="Включено ли расписание.")
+    created_at: datetime = Field(description="Когда создали.")
+    updated_at: datetime = Field(description="Когда меняли последний раз.")
 
 
 class ExclusionCreate(BaseModel):
@@ -198,50 +240,68 @@ class ExclusionCreate(BaseModel):
 
     kind_id: UUID | None = Field(
         default=None,
-        description="UUID вида. null — исключение на все виды.",
+        description="На какой вид не слать. Пусто — не слать все виды.",
     )
     username: str | None = Field(
         default=None,
         max_length=255,
-        description="Логин ОС. null — любой пользователь.",
+        description="Логин сотрудника в Windows/Linux. Пусто — любой человек.",
     )
     hostname: str | None = Field(
         default=None,
         max_length=255,
-        description="Имя ПК. null — любой хост.",
+        description="Имя компьютера. Пусто — любой компьютер.",
     )
-    date_from: date | None = Field(default=None, description="Начало периода YYYY-MM-DD. null — без нижней границы.")
-    date_to: date | None = Field(default=None, description="Конец периода YYYY-MM-DD. null — без верхней границы.")
-    reason: str | None = Field(default=None, max_length=255, description="Комментарий для админа.")
-    is_active: bool = Field(default=True, description="Действует ли исключение.")
+    date_from: date | None = Field(
+        default=None,
+        description="С какой даты не слать. Пусто — без начала периода.",
+    )
+    date_to: date | None = Field(
+        default=None,
+        description="По какую дату не слать. Пусто — без конца периода.",
+    )
+    reason: str | None = Field(
+        default=None,
+        max_length=255,
+        description="Зачем исключили (для себя). Сотрудник это не видит.",
+    )
+    is_active: bool = Field(
+        default=True,
+        description="Действует ли исключение сейчас.",
+    )
 
 
 class ExclusionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    kind_id: UUID | None
-    username: str | None
-    hostname: str | None
-    date_from: date | None
-    date_to: date | None
-    reason: str | None
-    is_active: bool
-    created_at: datetime
-    updated_at: datetime
+    id: UUID = Field(description="Идентификатор исключения.")
+    kind_id: UUID | None = Field(description="На какой вид; пусто — на все.")
+    username: str | None = Field(description="Логин сотрудника; пусто — любой.")
+    hostname: str | None = Field(description="Имя компьютера; пусто — любой.")
+    date_from: date | None = Field(description="Начало периода.")
+    date_to: date | None = Field(description="Конец периода.")
+    reason: str | None = Field(description="Зачем создали исключение.")
+    is_active: bool = Field(description="Действует ли сейчас.")
+    created_at: datetime = Field(description="Когда создали.")
+    updated_at: datetime = Field(description="Когда меняли последний раз.")
 
 
 class AgentDeliveryItem(BaseModel):
-    kind_code: str = Field(description="Код вида.")
-    kind_name: str = Field(description="Название вида.")
-    delivery_id: UUID = Field(description="Id записи доставки (идемпотентность события).")
-    payload_id: UUID = Field(description="Id содержимого; для скачивания картинки.")
-    title: str
-    body: str
-    image_url: str | None = Field(description="Относительный URL картинки, если есть.")
-    image_checksum: str | None
-    slot_at: datetime = Field(description="Минутный слот / время события.")
-    priority: str = Field(default="normal", description="normal | urgent — urgent обходит gate на агенте.")
+    kind_code: str = Field(description="Короткое имя вида (как в поле code у вида).")
+    kind_name: str = Field(description="Русское название вида.")
+    delivery_id: UUID = Field(description="Идентификатор этой доставки. Нужен, чтобы подтвердить показ.")
+    payload_id: UUID = Field(description="Идентификатор текста уведомления.")
+    title: str = Field(description="Заголовок на экране.")
+    body: str = Field(description="Текст на экране.")
+    image_url: str | None = Field(description="Ссылка на картинку, если есть.")
+    image_checksum: str | None = Field(description="Контрольная сумма картинки для кэша на ПК.")
+    slot_at: datetime = Field(description="На какое время пришлось это уведомление.")
+    priority: str = Field(
+        default="normal",
+        description=(
+            "Важность: normal — обычное (можно подождать, если уже что-то на экране); urgent — срочное, показать сразу."
+        ),
+    )
 
 
 class AgentRegisterRequest(BaseModel):
@@ -258,48 +318,59 @@ class AgentRegisterRequest(BaseModel):
         }
     )
 
-    username: str = Field(..., min_length=1, max_length=255, description="Логин ОС на рабочей станции.")
-    hostname: str = Field(..., min_length=1, max_length=255, description="Имя хоста.")
+    username: str = Field(
+        ...,
+        min_length=1,
+        max_length=255,
+        description="Логин пользователя на этом компьютере.",
+    )
+    hostname: str = Field(
+        ...,
+        min_length=1,
+        max_length=255,
+        description="Имя компьютера.",
+    )
     callback_base_url: str = Field(
         ...,
         min_length=1,
         max_length=512,
-        description="Базовый URL агента для webhook, например http://10.20.30.40:9876",
+        description=("Адрес программы на ПК, куда сервер будет присылать уведомления. Пример: http://10.20.30.40:9876"),
     )
     kinds: list[str] = Field(
         default_factory=list,
-        description="Коды kinds, которые агент принимает. Пустой список — все виды.",
+        description=("Какие виды принимать (значения code). Пустой список — принимать всё."),
+        examples=[["office_gymnastics", "rocket_alert"]],
     )
 
 
 class AgentRegisterResponse(BaseModel):
-    id: UUID = Field(description="Id регистрации.")
-    username: str
-    hostname: str
-    callback_base_url: str
-    kinds: list[str]
-    last_seen_at: datetime
+    id: UUID = Field(description="Идентификатор регистрации.")
+    username: str = Field(description="Логин на ПК.")
+    hostname: str = Field(description="Имя компьютера.")
+    callback_base_url: str = Field(description="Адрес, куда шлём уведомления.")
+    kinds: list[str] = Field(description="Какие виды принимает этот ПК. Пусто — все.")
+    last_seen_at: datetime = Field(description="Когда программа на ПК последний раз отметилась.")
     pending: list[AgentDeliveryItem] = Field(
-        description="Недоставленные (не ack) уведомления за TTL — показать сразу после старта."
+        description="Что не успели доставить, пока компьютер был выключен — показать сейчас.",
     )
-    server_time: datetime
+    server_time: datetime = Field(description="Текущее время на сервере.")
 
 
 class AgentUnregisterRequest(BaseModel):
-    username: str = Field(..., min_length=1, max_length=255)
-    hostname: str = Field(..., min_length=1, max_length=255)
+    username: str = Field(..., min_length=1, max_length=255, description="Логин на ПК.")
+    hostname: str = Field(..., min_length=1, max_length=255, description="Имя компьютера.")
 
 
 class AgentAckRequest(BaseModel):
     delivery_ids: list[UUID] = Field(
         ...,
         min_length=1,
-        description="Id доставок, которые агент успешно показал (pending с register).",
+        description="Какие уведомления из списка pending уже показали сотруднику.",
     )
 
 
 class AgentAckResponse(BaseModel):
-    acked: int = Field(description="Сколько доставок помечено как ack.")
+    acked: int = Field(description="Сколько показов записали как успешные.")
 
 
 class BroadcastCreate(BaseModel):
@@ -319,30 +390,33 @@ class BroadcastCreate(BaseModel):
         ...,
         min_length=1,
         max_length=64,
-        description="Код вида (например rocket_alert). Должен существовать в notification_kinds.",
+        description=(
+            "Какой вид разослать — его короткое имя (code), не id. "
+            "Пример: rocket_alert. Уйдёт сразу на все включённые компьютеры."
+        ),
     )
     payload_id: UUID | None = Field(
         default=None,
-        description="Конкретный payload. null — первый активный payload вида.",
+        description="Какой именно текст взять. Пусто — первый подходящий текст этого вида.",
     )
     priority: str = Field(
         default="urgent",
-        description="Приоритет в webhook: urgent обходит gate на агенте.",
+        description="Важность: urgent — срочно всем; normal — как обычное напоминание.",
     )
 
 
 class BroadcastResponse(BaseModel):
-    event_key: str = Field(description="Ключ события для идемпотентности.")
-    kind_code: str
-    targeted: int = Field(description="Сколько агентов попало под рассылку.")
-    delivered: int = Field(description="Сколько webhook вернули 200.")
-    pending: int = Field(description="Сколько осталось без ack (offline / ошибка).")
-    server_time: datetime
+    event_key: str = Field(description="Номер этой рассылки (чтобы не продублировать одно и то же).")
+    kind_code: str = Field(description="Какой вид разослали.")
+    targeted: int = Field(description="Скольким компьютерам пытались отправить.")
+    delivered: int = Field(description="Сколько компьютеров приняли уведомление.")
+    pending: int = Field(description="Сколько не приняли (выключены, нет сети и т.п.).")
+    server_time: datetime = Field(description="Время на сервере в момент рассылки.")
 
 
 class HealthResponse(BaseModel):
-    status: str = Field(description="ok | degraded | down — по доступности PostgreSQL.")
+    status: str = Field(description="ok — всё в порядке; иначе есть проблемы с базой данных.")
     db_latency_ms: float | None = Field(
         default=None,
-        description="Время SELECT 1 в миллисекундах. null, если БД недоступна.",
+        description="Сколько миллисекунд отвечает база. Пусто — база недоступна.",
     )

@@ -10,11 +10,21 @@ from api import api_router
 from core.config import settings
 from core.exception_handlers import business_logic_exception_handler
 from core.exceptions import BusinessLogicError
-from core.responses import ORJSONResponse
 from core.swagger import setup_swagger_ui
 from self_check import assert_all_self_checks
 from services.schedule_runner import schedule_loop
 from utils.app_version import get_app_version
+
+OPENAPI_TAGS = (
+    {"name": "health", "description": "Жив ли сервис"},
+    {"name": "kinds", "description": "Виды уведомлений (гимнастика, тревога, …)"},
+    {"name": "payloads", "description": "Тексты и картинки, которые видит сотрудник"},
+    {"name": "preview", "description": "Посмотреть, как уведомление выглядит на экране"},
+    {"name": "schedules", "description": "Во сколько и как часто показывать"},
+    {"name": "exclusions", "description": "Кому или когда не слать"},
+    {"name": "broadcasts", "description": "Срочная рассылка сразу всем"},
+    {"name": "agents", "description": "Программа на рабочих компьютерах"},
+)
 
 
 @asynccontextmanager
@@ -43,7 +53,7 @@ app = FastAPI(
     docs_url=None,
     redoc_url=None,
     openapi_url="/api/openapi.json",
-    default_response_class=ORJSONResponse,
+    openapi_tags=list(OPENAPI_TAGS),
 )
 
 
@@ -71,6 +81,7 @@ def custom_openapi() -> dict[str, Any]:
         version=app.version,
         description=app.description,
         routes=app.routes,
+        tags=list(OPENAPI_TAGS),
     )
     openapi_schema["openapi"] = "3.0.2"
     _fix_file_upload_schemas(openapi_schema)
