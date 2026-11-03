@@ -1,5 +1,3 @@
-"""Фоновый прогон расписаний с server-push webhook."""
-
 from __future__ import annotations
 import asyncio
 from core.config import settings

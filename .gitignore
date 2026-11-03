@@ -4,8 +4,6 @@ venv/
 .venv/
 .ruff_cache/
 .import_linter_cache/
-*.egg-info/
-*.pyc
 
 # ENV
 .env

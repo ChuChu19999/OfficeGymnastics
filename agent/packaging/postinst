@@ -1,8 +1,79 @@
 #!/bin/sh
 set -e
+
 # Миграция со старых версий: cron больше не используется.
 if [ -f /etc/crontab ]; then
   sed -i '/BEGIN officegymnastics/,/END officegymnastics/d' /etc/crontab 2>/dev/null || true
 fi
 rm -f /etc/cron.d/officegymnastics /usr/lib/officegymnastics/cron-notify.sh
+
+# Запустить агент в уже открытых графических сессиях (без перелогина).
+# На upgrade prerm уже остановил старые процессы — поднимаем заново.
+start_for_active_sessions() {
+  bin=/usr/bin/officegymnastics
+  [ -x "$bin" ] || return 0
+  command -v loginctl >/dev/null 2>&1 || return 0
+
+  list_file=$(mktemp)
+  loginctl list-sessions --no-legend >"$list_file" 2>/dev/null || true
+  if [ ! -s "$list_file" ]; then
+    rm -f "$list_file"
+    return 0
+  fi
+
+  while read -r sid _uid user _rest; do
+    [ -n "$sid" ] && [ -n "$user" ] || continue
+
+    active=$(loginctl show-session "$sid" -p Active --value 2>/dev/null || true)
+    [ "$active" = "yes" ] || continue
+
+    type=$(loginctl show-session "$sid" -p Type --value 2>/dev/null || true)
+    display=$(loginctl show-session "$sid" -p Display --value 2>/dev/null || true)
+    case "$type" in
+      x11|wayland|mir) ;;
+      *)
+        [ -n "$display" ] || continue
+        ;;
+    esac
+
+    uid_num=$(id -u "$user" 2>/dev/null) || continue
+    runtime="/run/user/${uid_num}"
+    [ -d "$runtime" ] || continue
+
+    if pgrep -u "$uid_num" -x officegymnastics >/dev/null 2>&1; then
+      continue
+    fi
+
+    [ -n "$display" ] || display=":0"
+    xauth=""
+    home=$(getent passwd "$user" | cut -d: -f6)
+    if [ -n "$home" ] && [ -f "${home}/.Xauthority" ]; then
+      xauth="${home}/.Xauthority"
+    fi
+
+    run_env="env DISPLAY=${display} XDG_RUNTIME_DIR=${runtime} DBUS_SESSION_BUS_ADDRESS=unix:path=${runtime}/bus"
+    if [ -n "$xauth" ]; then
+      run_env="${run_env} XAUTHORITY=${xauth}"
+    fi
+
+    if command -v runuser >/dev/null 2>&1; then
+      # shellcheck disable=SC2086
+      nohup runuser -u "$user" -- $run_env "$bin" >/dev/null 2>&1 </dev/null &
+    elif command -v sudo >/dev/null 2>&1; then
+      # shellcheck disable=SC2086
+      nohup sudo -u "$user" -H $run_env "$bin" >/dev/null 2>&1 </dev/null &
+    else
+      continue
+    fi
+  done <"$list_file"
+
+  rm -f "$list_file"
+}
+
+case "$1" in
+  configure)
+    start_for_active_sessions || true
+    ;;
+esac
+
 exit 0

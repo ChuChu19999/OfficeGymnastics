@@ -23,7 +23,7 @@ async def post_agent_notify(
     timeout = settings.AGENT_WEBHOOK_TIMEOUT_SECONDS
     try:
         # trust_env=False: не ходить на LAN-агентов через корпоративный HTTP_PROXY
-        # (иначе часто получают 302 на страницу прокси вместо агента).
+        # (иначе часто приходит 302 на страницу прокси вместо агента).
         async with httpx.AsyncClient(timeout=timeout, trust_env=False, follow_redirects=False) as client:
             response = await client.post(url, json=payload, headers=headers)
     except httpx.HTTPError as exc:

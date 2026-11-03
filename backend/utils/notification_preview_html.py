@@ -1,5 +1,3 @@
-"""Сборка HTML-превью уведомления для просмотра в браузере."""
-
 from __future__ import annotations
 from html import escape
 
