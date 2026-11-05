@@ -153,6 +153,17 @@ async def upload_payload_image(
     )
 
 
+@payloads_router.delete(
+    "/payloads/{payload_id}/image",
+    response_model=PayloadResponse,
+    summary="Открепить изображение от уведомления",
+    description="Удаляет привязанный файл изображения. Само уведомление остаётся.",
+)
+# @IsAuthenticated
+async def delete_payload_image(payload_id: UUID, db: DbSession) -> PayloadResponse:
+    return await svc.clear_payload_image(db, payload_id)
+
+
 @payloads_router.patch(
     "/payloads/{payload_id}",
     response_model=PayloadResponse,

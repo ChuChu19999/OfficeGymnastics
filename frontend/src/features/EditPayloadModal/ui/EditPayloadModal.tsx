@@ -1,5 +1,5 @@
 import { Form, Switch } from 'antd';
-import type { Payload } from '@/entities/Payload';
+import { PayloadImageField, type Payload } from '@/entities/Payload';
 import { ScheduleFormFields } from '@/entities/Schedule';
 import { Input, InputText } from '@/shared/ui/FormItems';
 import { Modal } from '@/shared/ui/Modal';
@@ -46,6 +46,15 @@ const EditPayloadModal = ({ open, payload, onClose, onSuccess }: EditPayloadModa
           rules={[{ required: true, message: 'Укажите текст уведомления' }]}
         >
           <InputText rows={4} />
+        </Form.Item>
+        <Form.Item label="Изображение">
+          <PayloadImageField
+            file={modal.imageFile}
+            onFileChange={modal.setImageFile}
+            existingImageUrl={modal.existingImageUrl}
+            keepExistingImage={modal.keepExistingImage}
+            onDetachExisting={modal.detachExistingImage}
+          />
         </Form.Item>
         <Form.Item name="is_active" label="Активно" valuePropName="checked">
           <Switch />

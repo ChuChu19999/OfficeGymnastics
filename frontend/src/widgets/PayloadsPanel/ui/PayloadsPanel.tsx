@@ -1,7 +1,6 @@
 import { CreatePayloadModal } from '@/features/CreatePayloadModal';
 import { DeletePayloadModal } from '@/features/DeletePayloadModal';
 import { EditPayloadModal } from '@/features/EditPayloadModal';
-import { UploadPayloadImageModal } from '@/features/UploadPayloadImageModal';
 import { useSchedules } from '@/entities/Schedule';
 import { API_URL } from '@/shared/config';
 import { KeycloakService } from '@/shared/lib/keycloak';
@@ -93,13 +92,11 @@ const PayloadsPanel = ({ kindId, kindCode, embedded = false }: PayloadsPanelProp
                     {schedule
                       ? ` · ${formatSchedule(schedule.mode, schedule.fixed_times, schedule.interval_minutes)}`
                       : ' · без расписания'}
+                    {item.has_file ? ' · с изображением' : ''}
                     {item.is_active ? '' : ' · выключено'}
                   </span>
                 </div>
                 <div className="payloads-list-actions">
-                  <Button type="link" size="small" onClick={() => panel.openUpload(item.id)}>
-                    Загрузить изображение
-                  </Button>
                   <Button
                     type="link"
                     size="small"
@@ -142,14 +139,6 @@ const PayloadsPanel = ({ kindId, kindCode, embedded = false }: PayloadsPanelProp
           open={panel.createOpen}
           defaultKindId={kindId}
           onClose={() => panel.setCreateOpen(false)}
-        />
-      ) : null}
-
-      {panel.uploadOpen ? (
-        <UploadPayloadImageModal
-          open={panel.uploadOpen}
-          payloadId={panel.payloadId}
-          onClose={panel.closeUpload}
         />
       ) : null}
 

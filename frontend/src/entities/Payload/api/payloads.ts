@@ -58,4 +58,8 @@ export const payloadsApi = {
     });
     return response.data;
   },
+  deleteImage: async (id: string): Promise<Payload> => {
+    const response = await axiosInstance.delete<Payload>(`/api/v1/payloads/${id}/image`);
+    return response.data;
+  },
 };

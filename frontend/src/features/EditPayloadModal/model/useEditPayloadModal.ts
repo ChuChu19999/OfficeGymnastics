@@ -1,7 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Form } from 'antd';
-import { payloadKeys, payloadsApi, type Payload, type PayloadUpdate } from '@/entities/Payload';
+import {
+  buildPayloadImageUrl,
+  payloadKeys,
+  payloadsApi,
+  type Payload,
+  type PayloadUpdate,
+} from '@/entities/Payload';
 import {
   buildScheduleFields,
   hasScheduleMode,
@@ -22,7 +28,7 @@ export interface UseEditPayloadModalParams {
   onSuccess?: () => void;
 }
 
-/** Оркестрация модалки редактирования уведомления (с опциональным расписанием). */
+/** Оркестрация модалки редактирования уведомления (с опциональным расписанием и изображением). */
 export const useEditPayloadModal = ({
   open,
   payload,
@@ -30,12 +36,20 @@ export const useEditPayloadModal = ({
   onSuccess,
 }: UseEditPayloadModalParams) => {
   const [form] = Form.useForm<EditPayloadFormValues>();
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [keepExistingImage, setKeepExistingImage] = useState(false);
   const queryClient = useQueryClient();
   const schedulesQuery = useSchedules(
     payload ? { payload_id: payload.id } : undefined,
     open && Boolean(payload)
   );
   const schedule = schedulesQuery.data?.[0] ?? null;
+  const existingImageUrl = useMemo(() => {
+    if (!payload?.has_file) {
+      return null;
+    }
+    return buildPayloadImageUrl(payload.id, payload.file_checksum);
+  }, [payload]);
 
   useEffect(() => {
     if (!open || !payload || schedulesQuery.isLoading) {
@@ -52,6 +66,8 @@ export const useEditPayloadModal = ({
       work_start: schedule?.work_start ?? null,
       work_end: schedule?.work_end ?? null,
     });
+    setImageFile(null);
+    setKeepExistingImage(Boolean(payload.has_file));
   }, [open, payload, schedule, schedulesQuery.isLoading, form]);
 
   const handleSubmit = async () => {
@@ -65,6 +81,11 @@ export const useEditPayloadModal = ({
         body: values.body?.trim(),
         is_active: values.is_active,
       });
+      if (imageFile) {
+        await payloadsApi.uploadImage(payload.id, imageFile);
+      } else if (payload.has_file && !keepExistingImage) {
+        await payloadsApi.deleteImage(payload.id);
+      }
       if (hasScheduleMode(values.mode)) {
         const scheduleFields = buildScheduleFields(values);
         if (schedule) {
@@ -95,6 +116,14 @@ export const useEditPayloadModal = ({
 
   return {
     form,
+    imageFile,
+    setImageFile,
+    keepExistingImage,
+    existingImageUrl,
+    detachExistingImage: () => {
+      setKeepExistingImage(false);
+      setImageFile(null);
+    },
     schedulesLoading: schedulesQuery.isLoading,
     handleSubmit,
     handleClose: onClose,

@@ -12,12 +12,11 @@ export const useAutoInvalidateMutation = <TData = unknown, TError = unknown, TVa
 
   return useMutation<TData, TError, TVariables, unknown>({
     mutationFn,
-    onSuccess: (data, variables, onMutateResult, context) => {
-      invalidateQueries.forEach(queryKey => {
-        void queryClient.invalidateQueries({ queryKey });
-      });
-
-      void options?.onSuccess?.(data, variables, onMutateResult, context);
+    onSuccess: async (data, variables, onMutateResult, context) => {
+      await Promise.all(
+        invalidateQueries.map(queryKey => queryClient.invalidateQueries({ queryKey }))
+      );
+      await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
     onError: (error, variables, onMutateResult, context) => {
       if (options?.onError) {

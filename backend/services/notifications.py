@@ -328,6 +328,21 @@ async def set_payload_image(
     return payload_to_response(refreshed)
 
 
+async def clear_payload_image(db: AsyncSession, payload_id: UUID) -> PayloadResponse:
+    """Открепить изображение от уведомления и удалить файл."""
+    payload = await require_payload_by_id(db, payload_id)
+    old_file_id = payload.file_id
+    if old_file_id is None:
+        return payload_to_response(payload)
+    payload.file_id = None
+    await flush_entity(db)
+    old_file = await repo.get_file_by_id(db, old_file_id)
+    if old_file is not None:
+        await repo.delete_file(db, old_file)
+    refreshed = await require_payload_by_id(db, payload_id)
+    return payload_to_response(refreshed)
+
+
 async def update_payload(db: AsyncSession, payload_id: UUID, data: PayloadUpdate) -> PayloadResponse:
     """Обновить уведомление."""
     entity = await require_payload_by_id(db, payload_id)
@@ -584,6 +599,7 @@ async def _fan_out_to_registrations(
     slot_at: datetime,
     priority: str,
     now: datetime,
+    match_agent_kinds: bool = True,
 ) -> tuple[int, int, int]:
     """Создать доставки и пушить webhook. Вернуть (targeted, delivered, pending)."""
     registrations = await repo.list_active_registrations(db)
@@ -593,7 +609,8 @@ async def _fan_out_to_registrations(
     delivered = 0
     pending = 0
     for registration in registrations:
-        if not _agent_interested(registration, kind.code):
+        # Срочная рассылка (match_agent_kinds=False) — всем активным агентам, не только по kinds.
+        if match_agent_kinds and not _agent_interested(registration, kind.code):
             continue
         if _is_excluded(
             exclusions,
@@ -691,6 +708,7 @@ async def create_broadcast(db: AsyncSession, data: BroadcastCreate) -> Broadcast
         slot_at=slot_at,
         priority=priority,
         now=now,
+        match_agent_kinds=False,
     )
     return BroadcastResponse(
         event_key=event_key,

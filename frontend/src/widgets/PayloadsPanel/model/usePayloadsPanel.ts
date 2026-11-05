@@ -23,22 +23,10 @@ export const usePayloadsPanel = ({ kindId, kindCode }: UsePayloadsPanelParams = 
   }, [kindId, query.data]);
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [uploadOpen, setUploadOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
-  const [payloadId, setPayloadId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Payload | null>(null);
-
-  const openUpload = (id: string) => {
-    setPayloadId(id);
-    setUploadOpen(true);
-  };
-
-  const closeUpload = () => {
-    setUploadOpen(false);
-    setPayloadId(null);
-  };
 
   const openEdit = (payload: Payload) => {
     setSelected(payload);
@@ -96,10 +84,6 @@ export const usePayloadsPanel = ({ kindId, kindCode }: UsePayloadsPanelParams = 
     data,
     createOpen,
     setCreateOpen,
-    uploadOpen,
-    payloadId,
-    openUpload,
-    closeUpload,
     editOpen,
     deleteOpen,
     broadcastOpen,

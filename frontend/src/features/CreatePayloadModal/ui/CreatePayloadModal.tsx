@@ -1,5 +1,6 @@
 import { Form, Switch } from 'antd';
 import { useKinds } from '@/entities/Kind';
+import { PayloadImageField } from '@/entities/Payload';
 import { ScheduleFormFields } from '@/entities/Schedule';
 import { Input, InputText, Select } from '@/shared/ui/FormItems';
 import { Modal } from '@/shared/ui/Modal';
@@ -72,6 +73,9 @@ const CreatePayloadModal = ({
           rules={[{ required: true, message: 'Укажите текст уведомления' }]}
         >
           <InputText rows={4} />
+        </Form.Item>
+        <Form.Item label="Изображение">
+          <PayloadImageField file={modal.imageFile} onFileChange={modal.setImageFile} />
         </Form.Item>
         <Form.Item name="is_active" label="Активно" valuePropName="checked">
           <Switch />

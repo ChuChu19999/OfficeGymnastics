@@ -46,16 +46,3 @@ export const useDeletePayload = () => {
     }
   );
 };
-
-/** Загружает изображение к уведомлению. */
-export const useUploadPayloadImage = () => {
-  return useAutoInvalidateMutation<Payload, unknown, { id: string; file: File }>(
-    ({ id, file }) => payloadsApi.uploadImage(id, file),
-    [payloadKeys.all],
-    {
-      onSuccess: () => {
-        notify.success('Изображение загружено');
-      },
-    }
-  );
-};

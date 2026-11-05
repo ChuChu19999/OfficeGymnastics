@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Form } from 'antd';
 import { payloadKeys, payloadsApi, type PayloadCreate } from '@/entities/Payload';
@@ -21,7 +21,7 @@ export interface UseCreatePayloadModalParams {
   defaultKindId?: string;
 }
 
-/** Оркестрация модалки добавления уведомления (с опциональным расписанием). */
+/** Оркестрация модалки добавления уведомления (с опциональным расписанием и изображением). */
 export const useCreatePayloadModal = ({
   open,
   onClose,
@@ -29,6 +29,7 @@ export const useCreatePayloadModal = ({
   defaultKindId,
 }: UseCreatePayloadModalParams) => {
   const [form] = Form.useForm<CreatePayloadFormValues>();
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -40,6 +41,7 @@ export const useCreatePayloadModal = ({
         mode: null,
         workdays_only: true,
       });
+      setImageFile(null);
     }
   }, [open, form, defaultKindId]);
 
@@ -52,6 +54,9 @@ export const useCreatePayloadModal = ({
         body: values.body.trim(),
         is_active: values.is_active ?? true,
       });
+      if (imageFile) {
+        await payloadsApi.uploadImage(payload.id, imageFile);
+      }
       if (hasScheduleMode(values.mode)) {
         await schedulesApi.create({
           payload_id: payload.id,
@@ -75,6 +80,8 @@ export const useCreatePayloadModal = ({
 
   return {
     form,
+    imageFile,
+    setImageFile,
     handleSubmit,
     handleClose: onClose,
   };

@@ -9,6 +9,10 @@ export const useCreateBroadcast = () => {
     [broadcastKeys.all],
     {
       onSuccess: data => {
+        if (data.targeted === 0) {
+          notify.warning('Нет активных агентов для рассылки');
+          return;
+        }
         notify.success(`Рассылка отправлена: доставлено ${data.delivered} из ${data.targeted}`);
       },
     }

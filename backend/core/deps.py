@@ -6,7 +6,8 @@ from core.database import get_db
 from core.exceptions import ForbiddenError
 from core.security import get_current_user
 
-DbSession = Annotated[AsyncSession, Depends(get_db)]
+# scope="function": commit до отправки ответа (иначе invalidate на фронте читает ещё не закоммиченные данные).
+DbSession = Annotated[AsyncSession, Depends(get_db, scope="function")]
 CurrentUser = Annotated[dict, Depends(get_current_user)]
 
 
