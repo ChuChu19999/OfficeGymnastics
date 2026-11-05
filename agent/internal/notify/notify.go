@@ -2,9 +2,9 @@ package notify
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -13,15 +13,14 @@ import (
 	"time"
 )
 
-// Sender показывает desktop-уведомление через notify-send (без fly-dialog).
+// Sender показывает desktop-уведомление через notify-send (fly-notifications на Astra).
 // ExpireSeconds: 0 — висит до закрытия пользователем; >0 — автоскрытие через N секунд.
 type Sender struct {
 	ExpireSeconds int
 }
 
-// Show показывает уведомление. onClosed вызывается один раз, когда окно закрыто
-// (пользователем, по таймауту или если наблюдение за D-Bus недоступно).
-// При наличии imagePath — превью (image-path) и действие «Открыть изображение».
+// Show показывает уведомление. onClosed вызывается один раз при закрытии:
+// крестик Fly / таймаут / CloseNotification — сигнал D-Bus NotificationClosed.
 func (s Sender) Show(title, message, imagePath string, onClosed func()) error {
 	done := onceFunc(onClosed)
 	expire := s.ExpireSeconds
@@ -46,7 +45,7 @@ func onceFunc(fn func()) func() {
 }
 
 func (s Sender) notifySend(title, message, imagePath string, expireSec int, onClosed func()) error {
-	path, err := exec.LookPath("notify-send")
+	notifySendPath, err := exec.LookPath("notify-send")
 	if err != nil {
 		return err
 	}
@@ -57,85 +56,94 @@ func (s Sender) notifySend(title, message, imagePath string, expireSec int, onCl
 		}
 	}
 
-	if hasImage {
-		return s.notifySendWithImage(path, title, message, imagePath, expireSec, onClosed)
-	}
-	return s.notifySendPlain(path, title, message, expireSec, onClosed)
-}
-
-func (s Sender) notifySendWithImage(
-	notifySendPath, title, message, imagePath string,
-	expireSec int,
-	onClosed func(),
-) error {
 	body := message
-	if body == "" {
-		body = "Нажмите на уведомление, чтобы посмотреть изображение полностью"
-	} else if !strings.Contains(strings.ToLower(body), "открыть изображение") {
-		body = body + "\n\nНажмите «Открыть изображение», чтобы посмотреть полностью"
-	}
-	args := []string{
-		"--app-name=OfficeNotifications",
-		"--urgency=normal",
-		fmt.Sprintf("--expire-time=%d", expireSec*1000),
-		"--hint=string:image-path:" + imagePath,
-		"--icon=" + imagePath,
-		// default — клик по пузырьку; на части DE дополнительно рисуется кнопка.
-		"--action=default=Открыть изображение",
-		title,
-		body,
-	}
-	cmd := exec.Command(notifySendPath, args...)
-	cmd.Env = os.Environ()
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stdout
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() {
-		defer onClosed()
-		_ = cmd.Wait()
-		for _, line := range strings.Split(stdout.String(), "\n") {
-			if strings.TrimSpace(line) == "default" {
-				openImage(imagePath)
-				return
-			}
-		}
-	}()
-	return nil
-}
-
-func (s Sender) notifySendPlain(notifySendPath, title, message string, expireSec int, onClosed func()) error {
 	args := []string{
 		"--app-name=OfficeNotifications",
 		"--urgency=normal",
 		fmt.Sprintf("--expire-time=%d", expireSec*1000),
 		"--print-id",
-		title,
-		message,
 	}
+	if hasImage {
+		if body == "" {
+			body = "Нажмите на уведомление, чтобы посмотреть изображение полностью"
+		} else if !strings.Contains(strings.ToLower(body), "открыть изображение") {
+			body = body + "\n\nНажмите «Открыть изображение», чтобы посмотреть полностью"
+		}
+		args = append(args,
+			"--hint=string:image-path:"+imagePath,
+			"--icon="+imagePath,
+			"--action=default=Открыть изображение",
+		)
+	}
+	args = append(args, title, body)
+
 	cmd := exec.Command(notifySendPath, args...)
 	cmd.Env = os.Environ()
-	out, err := cmd.CombinedOutput()
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return fmt.Errorf("%w (%s)", err, strings.TrimSpace(string(out)))
+		return err
 	}
-	idStr := strings.TrimSpace(string(out))
-	id, parseErr := strconv.ParseUint(idStr, 10, 32)
+	var stderrBuf strings.Builder
+	cmd.Stderr = &stderrBuf
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+
+	id, idErr := readNotificationID(stdout)
 	timeout := time.Duration(expireSec) * time.Second
 	if timeout <= 0 {
 		timeout = 24 * time.Hour
 	}
-	if parseErr != nil {
+
+	// Крестик Fly / таймаут → NotificationClosed → onClosed (ack на бэке).
+	// Параллельно ждём выход notify-send (действие или закрытие), как запасной путь.
+	if idErr != nil {
+		fmt.Printf("warn: не удалось прочитать id уведомления: %v\n", idErr)
 		go func() {
-			time.Sleep(timeout)
+			_, _ = io.Copy(io.Discard, stdout)
+			_ = cmd.Wait()
 			onClosed()
 		}()
 		return nil
 	}
-	go waitNotificationClosed(uint32(id), timeout, onClosed)
+
+	go waitNotificationClosed(id, timeout, onClosed)
+	go func() {
+		rest, _ := io.ReadAll(stdout)
+		_ = cmd.Wait()
+		if hasImage && actionInvoked(string(rest)) {
+			openImage(imagePath)
+		}
+		// Если D-Bus не поймал закрытие, а процесс уже вышел — всё равно ack.
+		onClosed()
+	}()
 	return nil
+}
+
+func readNotificationID(r io.Reader) (uint32, error) {
+	br := bufio.NewReader(r)
+	line, err := br.ReadString('\n')
+	if err != nil && len(strings.TrimSpace(line)) == 0 {
+		return 0, err
+	}
+	idStr := strings.TrimSpace(line)
+	if idStr == "" {
+		return 0, fmt.Errorf("пустой id от notify-send")
+	}
+	id, err := strconv.ParseUint(idStr, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("разбор id %q: %w", idStr, err)
+	}
+	return uint32(id), nil
+}
+
+func actionInvoked(stdout string) bool {
+	for _, line := range strings.Split(stdout, "\n") {
+		if strings.TrimSpace(line) == "default" {
+			return true
+		}
+	}
+	return false
 }
 
 func openImage(imagePath string) {

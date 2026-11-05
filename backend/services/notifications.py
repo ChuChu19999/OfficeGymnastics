@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.agent_webhook_client import post_agent_notify
 from core.config import settings
 from core.exceptions import ConflictError, DomainValidationError, NotFoundError
-from core.logger import logger
 from models.notification import (
     AgentRegistration,
     NotificationDelivery,
@@ -61,28 +60,59 @@ def _minutes_of(t: time) -> int:
     return t.hour * 60 + t.minute
 
 
+def _interval_slot_minutes(
+    interval_minutes: int,
+    work_start: time | None,
+    work_end: time | None,
+) -> set[int]:
+    """Собрать минуты суток для interval — как список времён у fixed_times.
+
+    Оба края окна заданы → слоты в [work_start, work_end).
+    Иначе → слоты с 00:00 до 24:00 (последний на сетке, для 5 мин это 23:55).
+    """
+    if work_start is not None and work_end is not None:
+        start = _minutes_of(work_start)
+        end = _minutes_of(work_end)
+    else:
+        start = 0
+        end = 24 * 60
+    if interval_minutes < 1 or end <= start:
+        return set()
+    return set(range(start, end, interval_minutes))
+
+
+def _fixed_slot_minutes(schedule: NotificationSchedule) -> set[int]:
+    """Собрать минуты суток для fixed_times (с учётом окна работы, если задано)."""
+    times = {_parse_hhmm(str(item)) for item in (schedule.fixed_times or [])}
+    slots = {_minutes_of(item.replace(second=0, microsecond=0)) for item in times}
+    if schedule.work_start is not None and schedule.work_end is not None:
+        start = _minutes_of(schedule.work_start)
+        end = _minutes_of(schedule.work_end)
+        slots = {minute for minute in slots if start <= minute < end}
+    return slots
+
+
+def _schedule_slot_minutes(schedule: NotificationSchedule) -> set[int]:
+    """Вернуть набор минут-слотов расписания на сутки."""
+    if schedule.mode == ScheduleMode.FIXED_TIMES.value:
+        return _fixed_slot_minutes(schedule)
+    if schedule.mode == ScheduleMode.INTERVAL.value:
+        if not schedule.interval_minutes or schedule.interval_minutes < 1:
+            return set()
+        return _interval_slot_minutes(
+            schedule.interval_minutes,
+            schedule.work_start,
+            schedule.work_end,
+        )
+    return set()
+
+
 def schedule_matches(schedule: NotificationSchedule, now: datetime) -> bool:
     """Проверить, попадает ли now в слот расписания."""
     if schedule.workdays_only and now.weekday() >= 5:
         return False
     cur = _minutes_of(now.time().replace(second=0, microsecond=0))
-    if schedule.work_start is not None and schedule.work_end is not None:
-        start = _minutes_of(schedule.work_start)
-        end = _minutes_of(schedule.work_end)
-        if cur < start or cur >= end:
-            return False
-    mode = schedule.mode
-    if mode == ScheduleMode.FIXED_TIMES.value:
-        times = {_parse_hhmm(str(item)) for item in (schedule.fixed_times or [])}
-        return now.time().replace(second=0, microsecond=0) in {t.replace(second=0, microsecond=0) for t in times}
-    if mode == ScheduleMode.INTERVAL.value:
-        if not schedule.interval_minutes or schedule.interval_minutes < 1:
-            return False
-        start_min = _minutes_of(schedule.work_start) if schedule.work_start else 0
-        if (cur - start_min) % schedule.interval_minutes != 0:
-            return False
-        return cur >= start_min
-    return False
+    return cur in _schedule_slot_minutes(schedule)
 
 
 def exclusion_matches(
@@ -746,8 +776,6 @@ async def run_schedule_tick(db: AsyncSession) -> int:
             now=now,
         )
         pushed += delivered
-    if pushed:
-        logger.info("schedule tick {}: delivered={}", event_key, pushed)
     return pushed
 
 

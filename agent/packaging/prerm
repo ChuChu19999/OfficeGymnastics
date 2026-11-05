@@ -5,7 +5,8 @@ if [ -f /etc/crontab ]; then
   sed -i '/BEGIN officenotifications/,/END officenotifications/d' /etc/crontab 2>/dev/null || true
 fi
 rm -f /etc/cron.d/officegymnastics /etc/cron.d/officenotifications
-# Остановить агенты пользователей при удалении пакета.
-pkill -x officegymnastics 2>/dev/null || true
-pkill -x officenotifications 2>/dev/null || true
+# Остановить агенты при удалении/обновлении пакета.
+# -f по пути: имя бинаря >15 символов, pkill -x по comm не находит процесс.
+pkill -f '/usr/bin/officegymnastics' 2>/dev/null || true
+pkill -f '/usr/bin/officenotifications' 2>/dev/null || true
 exit 0

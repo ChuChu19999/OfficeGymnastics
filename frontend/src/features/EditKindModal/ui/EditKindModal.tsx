@@ -84,10 +84,6 @@ const EditKindModal = ({ open, kind, onClose, onSuccess }: EditKindModalProps) =
               Добавить
             </Button>
           </div>
-          <p className="edit-kind-exclusions-hint">
-            Действуют постоянно. Для этого вида или для всех видов. К конкретному уведомлению не
-            привязаны.
-          </p>
           {modal.exclusions.length === 0 ? (
             <p className="edit-kind-exclusions-empty">Пока нет исключений</p>
           ) : (
