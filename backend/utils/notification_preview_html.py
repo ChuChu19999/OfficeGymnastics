@@ -17,9 +17,9 @@ def build_payload_preview_html(
     safe_code = escape(kind_code)
     if image_url:
         safe_src = escape(image_url, quote=True)
-        media = f'<div class="media"><img src="{safe_src}" alt="Картинка уведомления" /></div>'
+        media = f'<div class="media"><img src="{safe_src}" alt="Изображение уведомления" /></div>'
     else:
-        media = '<div class="media media-empty">Без картинки</div>'
+        media = '<div class="media media-empty">Без изображения</div>'
     return f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -142,12 +142,11 @@ def build_payload_preview_html(
 <body>
   <div class="wrap">
     <p class="hint">
-      Превью того, как примерно увидит сотрудник заголовок, текст и картинку.
+      Превью того, как примерно увидит сотрудник заголовок, текст уведомления и изображение.
       На Astra оформление окна системы может чуть отличаться.
-      Вид: <strong>{safe_kind}</strong> (<code>{safe_code}</code>).
     </p>
     <article class="toast" aria-label="Превью уведомления">
-      <div class="head"><span class="dot"></span><span>Office Notifications</span></div>
+      <div class="head"><span class="dot"></span><span>{safe_kind} · {safe_code}</span></div>
       <div class="row">
         {media}
         <div>

@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     CORS_ALLOW_HEADERS: CorsSpaceSeparated = ["*"]
     CORS_ALLOW_CREDENTIALS: bool = False
 
+    KEYCLOAK_PUBLIC_KEY_URL: str = ""
+
     AGENT_SHARED_TOKEN: str = ""
     APP_TIMEZONE: str = "Asia/Yekaterinburg"
 

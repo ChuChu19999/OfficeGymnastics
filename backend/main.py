@@ -17,11 +17,12 @@ from utils.app_version import get_app_version
 
 OPENAPI_TAGS = (
     {"name": "health", "description": "Жив ли сервис"},
+    {"name": "user", "description": "Текущий пользователь из JWT Keycloak"},
     {"name": "kinds", "description": "Виды уведомлений (гимнастика, тревога, …)"},
-    {"name": "payloads", "description": "Тексты и картинки, которые видит сотрудник"},
+    {"name": "payloads", "description": "Уведомления и изображения, которые видит сотрудник"},
     {"name": "preview", "description": "Посмотреть, как уведомление выглядит на экране"},
     {"name": "schedules", "description": "Во сколько и как часто показывать"},
-    {"name": "exclusions", "description": "Кому или когда не слать"},
+    {"name": "exclusions", "description": "Кому не слать"},
     {"name": "broadcasts", "description": "Срочная рассылка сразу всем"},
     {"name": "agents", "description": "Программа на рабочих компьютерах"},
 )

@@ -15,6 +15,7 @@ from models.notification import (
 )
 from repositories.base import (
     add_and_flush,
+    delete_and_flush,
     execute_scalar_one_or_none,
     execute_scalars_all,
     filter_not_deleted,
@@ -53,12 +54,16 @@ async def create_kind(db: AsyncSession, entity: NotificationKind) -> Notificatio
     return entity
 
 
+async def delete_kind(db: AsyncSession, entity: NotificationKind) -> None:
+    """Физически удалить вид уведомления."""
+    await delete_and_flush(db, entity)
+
+
 async def list_active_payloads_for_kinds(
     db: AsyncSession,
     kind_ids: list[UUID],
-    now: datetime,
 ) -> list[NotificationPayload]:
-    """Вернуть активные payload для набора видов на момент now (файл без байтов)."""
+    """Вернуть активные уведомления для набора видов (файл без байтов)."""
     if not kind_ids:
         return []
     query = (
@@ -70,16 +75,12 @@ async def list_active_payloads_for_kinds(
         )
     )
     query = filter_not_deleted(query, NotificationPayload.deleted_at)
-    query = query.where(
-        or_(NotificationPayload.valid_from.is_(None), NotificationPayload.valid_from <= now),
-        or_(NotificationPayload.valid_to.is_(None), NotificationPayload.valid_to >= now),
-    )
     query = query.order_by(NotificationPayload.created_at.desc())
     return await execute_scalars_all(db, query)
 
 
 async def get_payload_by_id(db: AsyncSession, payload_id: UUID) -> NotificationPayload | None:
-    """Вернуть payload по id с метаданными файла (без байтов)."""
+    """Вернуть уведомление по id с метаданными файла (без байтов)."""
     query = (
         select(NotificationPayload)
         .options(selectinload(NotificationPayload.file))
@@ -90,10 +91,15 @@ async def get_payload_by_id(db: AsyncSession, payload_id: UUID) -> NotificationP
 
 
 async def create_payload(db: AsyncSession, entity: NotificationPayload) -> NotificationPayload:
-    """Создать payload."""
+    """Создать уведомление."""
     await add_and_flush(db, entity)
     await refresh_entity(db, entity)
     return entity
+
+
+async def delete_payload(db: AsyncSession, entity: NotificationPayload) -> None:
+    """Физически удалить уведомление."""
+    await delete_and_flush(db, entity)
 
 
 async def create_file(db: AsyncSession, entity: NotificationFile) -> NotificationFile:
@@ -101,6 +107,11 @@ async def create_file(db: AsyncSession, entity: NotificationFile) -> Notificatio
     await add_and_flush(db, entity)
     await refresh_entity(db, entity)
     return entity
+
+
+async def delete_file(db: AsyncSession, entity: NotificationFile) -> None:
+    """Физически удалить файл уведомления."""
+    await delete_and_flush(db, entity)
 
 
 async def get_file_by_id(db: AsyncSession, file_id: UUID, *, with_content: bool = False) -> NotificationFile | None:
@@ -112,19 +123,27 @@ async def get_file_by_id(db: AsyncSession, file_id: UUID, *, with_content: bool 
     return await execute_scalar_one_or_none(db, query)
 
 
-async def list_active_schedules_for_kinds(
+async def list_active_schedules_with_payload(
     db: AsyncSession,
-    kind_ids: list[UUID],
 ) -> list[NotificationSchedule]:
-    """Вернуть активные расписания для набора видов."""
-    if not kind_ids:
-        return []
-    query = select(NotificationSchedule).where(
-        NotificationSchedule.kind_id.in_(kind_ids),
-        NotificationSchedule.is_active.is_(True),
+    """Вернуть активные расписания с загруженным уведомлением и его видом."""
+    query = (
+        select(NotificationSchedule)
+        .options(
+            selectinload(NotificationSchedule.payload).selectinload(NotificationPayload.kind),
+            selectinload(NotificationSchedule.payload).selectinload(NotificationPayload.file),
+        )
+        .where(NotificationSchedule.is_active.is_(True))
     )
     query = filter_not_deleted(query, NotificationSchedule.deleted_at)
     return await execute_scalars_all(db, query)
+
+
+async def get_schedule_by_id(db: AsyncSession, schedule_id: UUID) -> NotificationSchedule | None:
+    """Вернуть расписание по id."""
+    query = select(NotificationSchedule).where(NotificationSchedule.id == schedule_id)
+    query = filter_not_deleted(query, NotificationSchedule.deleted_at)
+    return await execute_scalar_one_or_none(db, query)
 
 
 async def create_schedule(db: AsyncSession, entity: NotificationSchedule) -> NotificationSchedule:
@@ -132,6 +151,11 @@ async def create_schedule(db: AsyncSession, entity: NotificationSchedule) -> Not
     await add_and_flush(db, entity)
     await refresh_entity(db, entity)
     return entity
+
+
+async def delete_schedule(db: AsyncSession, entity: NotificationSchedule) -> None:
+    """Физически удалить расписание."""
+    await delete_and_flush(db, entity)
 
 
 async def list_active_exclusions_for_kinds(
@@ -153,11 +177,23 @@ async def list_active_exclusions_for_kinds(
     return await execute_scalars_all(db, query)
 
 
+async def get_exclusion_by_id(db: AsyncSession, exclusion_id: UUID) -> NotificationExclusion | None:
+    """Вернуть исключение по id."""
+    query = select(NotificationExclusion).where(NotificationExclusion.id == exclusion_id)
+    query = filter_not_deleted(query, NotificationExclusion.deleted_at)
+    return await execute_scalar_one_or_none(db, query)
+
+
 async def create_exclusion(db: AsyncSession, entity: NotificationExclusion) -> NotificationExclusion:
     """Создать исключение."""
     await add_and_flush(db, entity)
     await refresh_entity(db, entity)
     return entity
+
+
+async def delete_exclusion(db: AsyncSession, entity: NotificationExclusion) -> None:
+    """Физически удалить исключение."""
+    await delete_and_flush(db, entity)
 
 
 async def create_delivery(db: AsyncSession, entity: NotificationDelivery) -> NotificationDelivery:
@@ -175,17 +211,24 @@ async def list_exclusions(db: AsyncSession) -> list[NotificationExclusion]:
     return await execute_scalars_all(db, query)
 
 
-async def list_schedules(db: AsyncSession, kind_id: UUID | None = None) -> list[NotificationSchedule]:
-    """Вернуть расписания, опционально по виду."""
-    query = select(NotificationSchedule)
+async def list_schedules(
+    db: AsyncSession,
+    *,
+    kind_id: UUID | None = None,
+    payload_id: UUID | None = None,
+) -> list[NotificationSchedule]:
+    """Вернуть расписания; фильтр по уведомлению или по виду через payload.kind_id."""
+    query = select(NotificationSchedule).options(selectinload(NotificationSchedule.payload))
     query = filter_not_deleted(query, NotificationSchedule.deleted_at)
+    if payload_id is not None:
+        query = query.where(NotificationSchedule.payload_id == payload_id)
     if kind_id is not None:
-        query = query.where(NotificationSchedule.kind_id == kind_id)
+        query = query.join(NotificationPayload).where(NotificationPayload.kind_id == kind_id)
     return await execute_scalars_all(db, query)
 
 
 async def list_payloads(db: AsyncSession, kind_id: UUID | None = None) -> list[NotificationPayload]:
-    """Вернуть payload'ы с метаданными файла, опционально по виду."""
+    """Вернуть уведомления с метаданными файла, опционально по виду."""
     query = select(NotificationPayload).options(selectinload(NotificationPayload.file))
     query = filter_not_deleted(query, NotificationPayload.deleted_at)
     if kind_id is not None:
@@ -231,7 +274,7 @@ async def list_pending_deliveries_for_agent(
     hostname: str,
     since: datetime,
 ) -> list[NotificationDelivery]:
-    """Вернуть не ack доставки агента новее since (с payload и kind)."""
+    """Вернуть не ack доставки агента новее since (с уведомлением и видом)."""
     query = (
         select(NotificationDelivery)
         .options(
@@ -290,7 +333,7 @@ async def get_open_delivery(
     hostname: str,
     since: datetime,
 ) -> NotificationDelivery | None:
-    """Вернуть незакрытую доставку с тем же kind+payload у агента (новее since)."""
+    """Вернуть незакрытую доставку с тем же видом и уведомлением у агента (новее since)."""
     query = (
         select(NotificationDelivery)
         .where(

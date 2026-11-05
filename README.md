@@ -1,88 +1,85 @@
-# Office Gymnastics / Office Notifications
+# Office Notifications
 
-Клиент-серверные desktop-уведомления для Astra Linux (Fly).
-
-Первый сценарий — **производственная гимнастика**. Архитектура универсальная: любые виды уведомлений (`notification_kinds`) с текстом, картинкой, расписанием и исключениями. Срочные события (например ракетная опасность) уходят **сразу** через webhook.
+Система управления desktop-уведомлениями для рабочих мест на **Astra Linux (Fly)**.
 
 ## Содержание
 
-- [Архитектура](#архитектура)
-    - [Домен](#домен)
-- [Backend — разработка](#backend--разработка)
-- [Превью уведомления](#превью-уведомления)
-- [Агент (.deb) — каталог agent](#агент-deb--каталог-agent)
-- [Структура](#структура)
+- [Как это работает](#как-это-работает)
+  - [Два режима доставки](#два-режима-доставки)
+- [Что хранится на сервере](#что-хранится-на-сервере)
+- [Backend](#backend)
+  - [Команды для проверки кода](#команды-для-проверки-кода)
+  - [Команды для миграций](#команды-для-миграций)
+  - [Пример срочной рассылки](#пример-срочной-рассылки)
+  - [Превью в браузере](#превью-в-браузере)
+- [Frontend](#frontend)
+  - [Команды для проверки кода](#команды-для-проверки-кода-1)
+- [Агент (.deb)](#агент-deb)
+  - [Сборка и установка агента](#сборка-и-установка-агента)
 
-## Архитектура
+## Как это работает
+
+На каждом ПК стоит **агент**. На сервере крутится API и база.
+
+1. При входе в сессию агент поднимает локальный HTTP-приемник и регистрируется на сервере.
+2. В нужный момент сервер стучится на ПК: `POST /v1/notify`. Агент показывает окно.
+
+Агент **не опрашивает** сервер «есть ли что показать?» и **не считает** расписание. Он только принимает входящий запрос и показывает уведомление.
 
 ```
 ┌──────────────────────┐  POST /agents/register   ┌──────────────────────┐
-│  .deb агент          │ ───────────────────────► │  FastAPI + PostgreSQL│
-│  HTTP :listen_port   │ ◄─────────────────────── │  officegymnastics DB │
-│  POST /v1/notify     │   pending[] при старте   │                      │
+│  Агент на ПК (.deb)  │ ───────────────────────► │  FastAPI + PostgreSQL │
+│  слушает :port       │ ◄─────────────────────── │  Office Notifications │
+│  POST /v1/notify     │   недоставленное (pending)│                      │
 └──────────────────────┘                          └──────────────────────┘
          ▲                                                   │
          │         POST http://<ip>:<port>/v1/notify         │
          └───────────────────────────────────────────────────┘
-              только при событии (broadcast / слот расписания)
+                   только при событии (срочно / по расписанию)
 ```
 
-- **Сервер** — виды, тексты, картинки, расписание, исключения, журнал доставки, регистрации агентов.
-- **Агент** — программа на ПК: поднимает HTTP-приёмник, регистрируется на сервере (`callback_base_url`), показывает уведомление по входящему запросу. Сам «есть ли что показать?» не опрашивает.
-- **Срочное** — `POST /api/v1/broadcasts` с `kind_code` (например `rocket_alert`) → сразу всем онлайн-ПК.
-- **По расписанию** — сервер раз в минуту сам рассылает слот; агент время не считает.
-- **ПК был выключен** — недоставленное придёт в `pending` при следующей регистрации (срок хранения — `PENDING_DELIVERY_TTL_HOURS`).
-- Обычное уведомление не перекрывает уже открытое (`expire_seconds`); срочное (`priority=urgent`) показывается сразу.
+**Важно по сети:** с сервера должен быть доступен `http://<ip_пк>:<порт>/v1/notify` (LAN, файрвол). Даже если API на той же машине, в callback уходит LAN-IP ПК, а не `127.0.0.1`.
 
-**Сеть:** с сервера должен быть доступен `http://<ip_пк>:<listen_port>/v1/notify` (файрвол / сегмент LAN).
+### Два режима доставки
 
-### Домен
+| Режим | Когда | Как |
+|-------|--------|-----|
+| По расписанию | Фиксированные времена или интервал | Сервер раз в минуту проверяет слоты и рассылает уведомления |
+| Срочно | Ручной broadcast | `POST /api/v1/broadcasts` с `kind_code` — сразу всем онлайн-ПК |
 
-| Сущность | Назначение |
-|----------|------------|
-| `notification_kinds` | Вид: `office_gymnastics`, `rocket_alert`, … (`code` — короткое имя латиницей) |
-| `notification_payloads` | Текст уведомления (+ опциональная картинка) |
-| `notification_files` | Файлы (картинки), отдельно от текста |
-| `notification_schedules` | `fixed_times` или `interval` |
-| `notification_exclusions` | Кому / на каких ПК / в какие даты не слать |
-| `notification_deliveries` | Журнал доставок (`event_key` + подтверждение показа) |
-| `agent_registrations` | Адреса программ на ПК для рассылки |
+Если ПК был выключен, недоставленное придет в `pending` при следующей регистрации. Срок хранения задается `PENDING_DELIVERY_TTL_HOURS`.
 
-## Backend — разработка
+Обычное уведомление не перекрывает уже открытое. Срочное уведомление показывается сразу.
 
-| Путь | Назначение |
-|------|------------|
-| `backend/.env.example` → `.env` | Переменные окружения |
-| `backend/root.crt` | Корпоративный CA (`CERT_PATH=./root.crt`) |
-| `backend/pyproject.toml` | Ruff, basedpyright, import-linter |
-| `backend/check.py` | Проверки: `python check.py` / `python check.py --fix` |
-| `backend/run.py` | Локальный запуск API с reload |
-| `backend/alembic_rewrite_schema.py` | post-write hook Alembic (схема из settings) |
+## Что хранится на сервере
+
+| Таблица | Смысл |
+|--------|--------|
+| `notification_kinds` | Вид уведомления: `office_gymnastics`, `rocket_alert` и т.п. |
+| `notification_payloads` | Уведомление (заголовок, текст, опционально изображение) |
+| `notification_files` | Файлы изображений |
+| `notification_schedules` | Расписание: `fixed_times` или `interval` |
+| `notification_exclusions` | Кому / на каких ПК не слать |
+| `notification_deliveries` | Журнал доставок и подтверждение показа |
+| `agent_registrations` | Адреса агентов для рассылки |
+
+## Backend
+
+### Команды для проверки кода
 
 ```bash
-cd backend
-python -m venv venv
-# Windows: venv\Scripts\activate
-source venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-
-alembic upgrade head
-python run.py
-
-# проверки
 python check.py
 python check.py --fix
+```
 
-# новая миграция после изменения models
+### Команды для миграций
+
+```bash
 alembic revision --autogenerate -m "краткое_описание"
 alembic upgrade head
 ```
 
-Swagger: `http://127.0.0.1:8000/api/docs`  
-Разделы: health, kinds, payloads, **preview**, schedules, exclusions, broadcasts, agents.
-
-Пример срочной рассылки:
+### Пример срочной рассылки
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/broadcasts \
@@ -90,56 +87,60 @@ curl -X POST http://127.0.0.1:8000/api/v1/broadcasts \
   -d "{\"kind_code\":\"rocket_alert\",\"priority\":\"urgent\"}"
 ```
 
-## Превью уведомления
+### Превью в браузере
 
-Чтобы проверить текст и картинку в браузере (без Astra):
+Чтобы посмотреть предварительно уведомление:
 
-1. Создайте текст в `POST /payloads`, при необходимости загрузите картинку.
-2. Откройте превью:
+1. Создайте уведомление (`POST /payloads`), при необходимости загрузите изображение.
+2. Откройте в новой вкладке:
 
-`http://127.0.0.1:8000/api/v1/payloads/<id_текста>/preview`
+```
+http://127.0.0.1:8000/api/v1/payloads/<id>/preview
+```
 
-В Swagger — раздел **preview**, либо поле `preview_url` в ответе payloads.  
-Страницу превью лучше открывать в новой вкладке браузера (не смотреть сырой HTML в окне Execute).
+---
 
-## Агент (.deb) — каталог agent
+## Frontend
 
-Всё, что относится к desktop-клиенту и сборке пакета, лежит в `agent/`.
+### Команды для проверки кода
 
-| Путь | Назначение |
-|------|------------|
-| `agent/cmd/officegym/` | Точка входа бинарника |
-| `agent/internal/` | API-клиент, конфиг, webhook-приёмник, notify, session, кэш картинок |
-| `agent/packaging/` | desktop autostart, postinst, prerm |
-| `agent/build.sh` | Сборка `.deb` |
-| `agent/internal/config/default.json` | Вшиваемый конфиг: `api_base_url`, `agent_token`, `listen_port`, `kinds`, `expire_seconds` (`0` — висит до закрытия) |
+```bash
+npm run lint
+npm run fix
+```
 
-Перед сборкой в `default.json` укажите адрес backend (`api_base_url`) и токен (= `AGENT_SHARED_TOKEN` на сервере).  
-Даже если API на этой же машине, в callback уйдёт LAN-IP ПК (не `127.0.0.1`), чтобы сервер мог достучаться до webhook.
+---
 
-По умолчанию агент — **демон**: HTTP-приёмник + register при старте и раз в `reregister_every_seconds` (обновление IP, не опрос уведомлений). Запускается из `/etc/xdg/autostart` при входе в сессию.
+## Агент (.deb)
+
+Перед сборкой в `agent/internal/config/default.json` укажите:
+
+- `api_base_url` — адрес backend
+- `agent_token` — тот же, что `AGENT_SHARED_TOKEN` на сервере
+- `listen_port`, `kinds`, `expire_seconds` (`0` — висит до закрытия)
+
+По умолчанию агент работает как демон: поднимает HTTP-приемник и регистрируется на сервере при старте, затем раз в `reregister_every_seconds` (чтобы обновить IP). После `dpkg -i` агент сразу стартует в уже открытых графических сессиях; при следующих входах — через `/etc/xdg/autostart`.
+
+### Сборка и установка агента
 
 ```bash
 cd agent
 chmod +x build.sh
 ./build.sh
-sudo dpkg -i packages/officegymnastics_1.0.0_amd64.deb
-officegymnastics -once     # тест GUI без API
-officegymnastics           # демон: webhook + register
-# отладка с внешним конфигом:
-# officegymnastics -config /path/to/config.json
+sudo dpkg -i packages/officenotifications_1.0.0_amd64.deb
 ```
 
-Отключить: убрать `/etc/xdg/autostart/officegymnastics.desktop` или `pkill -x officegymnastics`.
+Проверка GUI без API: `officenotifications -once`.
 
-## Структура
+Обычный запуск берет конфиг из бинарника (вшитый `default.json`). Чтобы подставить другой JSON без пересборки пакета (только для отладки):
 
+```bash
+officenotifications -config /path/to/config.json
 ```
-backend/          FastAPI + PostgreSQL
-agent/            Go-агент и сборка .deb
-  cmd/officegym/
-  internal/
-  packaging/
-  build.sh
-  go.mod
+
+Отключить:
+
+```bash
+sudo rm /etc/xdg/autostart/officenotifications.desktop
+pkill -x officenotifications
 ```

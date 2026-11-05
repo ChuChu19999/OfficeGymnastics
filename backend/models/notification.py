@@ -1,12 +1,11 @@
 from __future__ import annotations
-from datetime import date, datetime, time
+from datetime import datetime, time
 import enum
 from typing import Any
 from uuid import UUID
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -29,7 +28,7 @@ class ScheduleMode(enum.StrEnum):
 
 
 class NotificationFile(BaseModel):
-    """Файл уведомления (картинка и т.п.), отдельно от текста."""
+    """Файл уведомления (изображение и т.п.), отдельно от содержимого."""
 
     __tablename__ = "notification_files"
 
@@ -62,12 +61,11 @@ class NotificationKind(BaseModel):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     payloads: Mapped[list[NotificationPayload]] = relationship(back_populates="kind")
-    schedules: Mapped[list[NotificationSchedule]] = relationship(back_populates="kind")
     exclusions: Mapped[list[NotificationExclusion]] = relationship(back_populates="kind")
 
 
 class NotificationPayload(BaseModel):
-    """Текстовое содержимое уведомления; файл — через file_id."""
+    """Конкретное уведомление (заголовок, текст, опционально изображение) внутри вида."""
 
     __tablename__ = "notification_payloads"
 
@@ -84,15 +82,14 @@ class NotificationPayload(BaseModel):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
-    valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
 
     kind: Mapped[NotificationKind] = relationship(back_populates="payloads")
     file: Mapped[NotificationFile | None] = relationship(back_populates="payloads")
+    schedules: Mapped[list[NotificationSchedule]] = relationship(back_populates="payload")
 
 
 class NotificationSchedule(BaseModel):
-    """Расписание доставки для вида уведомлений."""
+    """Расписание доставки для конкретного уведомления."""
 
     __tablename__ = "notification_schedules"
     __table_args__ = (
@@ -103,8 +100,8 @@ class NotificationSchedule(BaseModel):
         {"schema": get_database_schema()},
     )
 
-    kind_id: Mapped[UUID] = mapped_column(
-        ForeignKey(f"{get_database_schema()}.notification_kinds.id", ondelete="CASCADE"),
+    payload_id: Mapped[UUID] = mapped_column(
+        ForeignKey(f"{get_database_schema()}.notification_payloads.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -116,11 +113,11 @@ class NotificationSchedule(BaseModel):
     work_end: Mapped[time | None] = mapped_column(Time, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
-    kind: Mapped[NotificationKind] = relationship(back_populates="schedules")
+    payload: Mapped[NotificationPayload] = relationship(back_populates="schedules")
 
 
 class NotificationExclusion(BaseModel):
-    """Исключение: кому / когда не слать (пустое поле = «любой»)."""
+    """Исключение: кому не слать (пустое поле = «любой»), действует постоянно."""
 
     __tablename__ = "notification_exclusions"
 
@@ -131,8 +128,6 @@ class NotificationExclusion(BaseModel):
     )
     username: Mapped[str | None] = mapped_column(String(255), nullable=True)
     hostname: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    date_from: Mapped[date | None] = mapped_column(Date, nullable=True)
-    date_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 

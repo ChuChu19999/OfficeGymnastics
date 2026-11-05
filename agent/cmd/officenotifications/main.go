@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
-	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/api"
-	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/config"
-	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/imagecache"
-	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/notify"
-	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/session"
-	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/webhook"
+	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/api"
+	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/config"
+	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/imagecache"
+	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/notify"
+	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/session"
+	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/webhook"
 )
 
 func main() {
@@ -44,7 +44,7 @@ func main() {
 
 	if *once {
 		closed := make(chan struct{})
-		if err := sender.Show("Office Gymnastics", "Тестовое уведомление агента", "", func() {
+		if err := sender.Show("Office Notifications", "Тестовое уведомление агента", "", func() {
 			close(closed)
 		}); err != nil {
 			fatalf("уведомление: %v", err)
@@ -59,7 +59,7 @@ func main() {
 
 func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 	if err := imagecache.Clear(); err != nil {
-		fmt.Printf("warn: очистка кэша картинок: %v\n", err)
+		fmt.Printf("warn: очистка кэша изображений: %v\n", err)
 	} else {
 		fmt.Println("image cache cleared")
 	}

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Office Notifications
+Comment=Агент desktop-уведомлений (Office Notifications)
+Exec=/usr/bin/officenotifications
+Terminal=false
+X-GNOME-Autostart-enabled=true
+Hidden=false

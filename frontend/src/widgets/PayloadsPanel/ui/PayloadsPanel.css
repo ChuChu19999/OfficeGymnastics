@@ -1,0 +1,125 @@
+.payloads-page-container,
+.payloads-panel-embedded {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.payloads-page-container {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 20px;
+  overflow: hidden;
+}
+
+.payloads-panel-embedded {
+  flex: 0 0 auto;
+  padding: 0;
+  overflow: visible;
+}
+
+.payloads-panel-embedded .payloads-list {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.payloads-page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.payloads-page-header-left {
+  display: flex;
+  align-items: center;
+}
+
+.payloads-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.payloads-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  background: #ffffff;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+}
+
+.payloads-list-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.payloads-list-name {
+  font-family: 'HeliosCondC';
+  font-size: 15px;
+  color: #282828;
+}
+
+.payloads-list-meta {
+  font-family: 'HeliosCondC';
+  font-size: 13px;
+  color: #8c8c8c;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.payloads-list-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.payloads-broadcast-button {
+  color: #ff4d4f !important;
+  font-family: 'HeliosCondC';
+  font-size: 14px;
+}
+
+.payloads-broadcast-button:hover {
+  background-color: rgba(255, 77, 79, 0.1) !important;
+  color: #ff4d4f !important;
+}
+
+.payloads-broadcast-button .anticon {
+  color: #ff4d4f;
+}
+
+.payloads-edit-button {
+  color: #1890ff !important;
+  font-family: 'HeliosCondC';
+  font-size: 14px;
+}
+
+.payloads-edit-button:hover {
+  background-color: rgba(24, 144, 255, 0.1) !important;
+  color: #1890ff !important;
+}
+
+.payloads-delete-button {
+  font-family: 'HeliosCondC';
+  font-size: 14px;
+}

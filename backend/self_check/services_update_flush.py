@@ -8,10 +8,14 @@ _REFETCH_NAMES = frozenset(
         "require_kind_by_id",
         "require_payload_by_id",
         "require_file_by_id",
+        "require_schedule_by_id",
+        "require_exclusion_by_id",
         "refresh_entity",
         "get_payload_by_id",
         "get_kind_by_id",
         "get_file_by_id",
+        "get_schedule_by_id",
+        "get_exclusion_by_id",
     }
 )
 _FLUSH_NAMES = frozenset(

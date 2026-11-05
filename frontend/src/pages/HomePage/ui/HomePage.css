@@ -1,0 +1,118 @@
+.main-page-wrapper {
+  flex: 1;
+  background-color: #d3ebf8;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.main-page-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  overflow-y: auto;
+  text-align: center;
+  background: url('/home-background.svg') no-repeat center center;
+  background-size: cover;
+}
+
+.main-page-container.sidebar-collapsed {
+  left: 75px;
+}
+
+.main-page-container.sidebar-expanded {
+  left: 200px;
+}
+
+.welcome-content {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 40px;
+  max-width: 1200px;
+  width: 100%;
+  padding: 20px;
+  margin-top: -80px;
+  margin-left: 60px;
+}
+
+.welcome-text-content {
+  flex: 1;
+  text-align: left;
+  max-width: 600px;
+}
+
+.welcome-animation {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  max-width: 500px;
+  will-change: transform;
+  position: relative;
+}
+
+.animation-wrapper {
+  position: relative;
+  width: 500px;
+  height: 500px;
+  transform: translateZ(0);
+  will-change: transform;
+}
+
+.welcome-animation > div,
+.animation-wrapper > div {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.welcome-animation svg {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.welcome-bubbles {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.welcome-title {
+  font-family: 'HeliosCondC';
+  font-size: 48px;
+  color: #333;
+  margin: 0;
+  margin-bottom: 15px;
+  font-weight: bold !important;
+}
+
+.lottie-player {
+  height: 500px;
+  width: 500px;
+}
+
+@media (max-width: 1100px) {
+  .welcome-content {
+    flex-direction: column;
+    margin-top: 0;
+    margin-left: 0;
+  }
+
+  .welcome-animation {
+    max-width: 360px;
+  }
+
+  .animation-wrapper,
+  .lottie-player {
+    width: 320px;
+    height: 320px;
+  }
+}

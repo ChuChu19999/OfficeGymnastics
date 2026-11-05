@@ -1,0 +1,162 @@
+:root {
+  --app-scrollbar-size: 7px;
+  --app-scrollbar-thumb: #bdbfc1;
+  --app-scrollbar-track: #dfe9eb;
+  --app-clear-icon: #ff4d07;
+  --app-clear-icon-hover: #f25c21;
+  --app-message-success: #52c41a;
+  --app-message-error: #ff4d4f;
+  --app-message-warning: #faad14;
+  --app-message-info: #1890ff;
+}
+
+* {
+  font-family: 'HeliosCondC' !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--app-scrollbar-thumb) var(--app-scrollbar-track) !important;
+}
+
+/* Стили скроллбара */
+::-webkit-scrollbar {
+  width: var(--app-scrollbar-size) !important;
+  height: var(--app-scrollbar-size) !important;
+}
+
+::-webkit-scrollbar-track {
+  border-radius: 0px !important;
+  background-color: var(--app-scrollbar-track) !important;
+}
+
+::-webkit-scrollbar-track:hover,
+::-webkit-scrollbar-track:active {
+  background-color: var(--app-scrollbar-track) !important;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--app-scrollbar-thumb) !important;
+  border-radius: 3px !important;
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--app-scrollbar-thumb) !important;
+}
+
+::-webkit-scrollbar-button {
+  display: none !important;
+}
+
+::-webkit-scrollbar-corner {
+  background-color: transparent !important;
+}
+
+/*
+  Почему CSS, а не theme: полоса прокрутки выпадающего Select (rc-virtual-list)
+  в theme ConfigProvider не настраивается — только поведение списка;
+  цвета уже в ::-webkit-scrollbar выше.
+*/
+.ant-select-dropdown .rc-virtual-list-holder {
+  overflow-y: auto !important;
+}
+
+.ant-select-dropdown .rc-virtual-list-scrollbar {
+  display: none !important;
+}
+
+/*
+  Почему CSS, а не theme: позиция message (справа сверху) и раскладка notice
+  в theme ConfigProvider не задаются. Цвета иконок — через CSS-переменные.
+*/
+body > .ant-message,
+.ant-message {
+  position: fixed !important;
+  top: 20px !important;
+  right: 20px !important;
+  left: auto !important;
+  margin: 0 !important;
+  z-index: 10001 !important;
+  pointer-events: none;
+  width: auto !important;
+  max-width: none !important;
+  transform: none !important;
+}
+
+.ant-message .ant-message-notice {
+  text-align: right;
+  margin-bottom: 8px;
+  pointer-events: auto;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ant-message-notice-content {
+  font-family: 'HeliosCondC' !important;
+  padding: 12px 20px;
+  background: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  display: flex;
+  align-items: center;
+  min-width: 240px;
+}
+
+.ant-message-custom-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.ant-message-notice-content .anticon {
+  font-size: 16px;
+}
+
+.ant-message-success .anticon {
+  color: var(--app-message-success);
+}
+
+.ant-message-error .anticon {
+  color: var(--app-message-error);
+}
+
+.ant-message-warning .anticon {
+  color: var(--app-message-warning);
+}
+
+.ant-message-info .anticon {
+  color: var(--app-message-info);
+}
+
+/*
+  Почему CSS, а не theme: бренд-цвет крестиков очистки отличается от colorIcon темы.
+*/
+.ant-select-clear,
+.ant-select-clear-icon,
+.ant-input-clear-icon,
+.anticon-close-circle,
+.anticon-close-circle-filled {
+  color: var(--app-clear-icon) !important;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.ant-select-clear:hover,
+.ant-select-clear-icon:hover,
+.ant-input-clear-icon:hover,
+.anticon-close-circle:hover,
+.anticon-close-circle-filled:hover {
+  color: var(--app-clear-icon-hover) !important;
+  transform: scale(1.1);
+}
+
+/* Стрелки type="number" */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}

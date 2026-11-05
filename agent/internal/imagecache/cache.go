@@ -8,28 +8,30 @@ import (
 	"path/filepath"
 )
 
-// Dir возвращает каталог кэша картинок.
+// Dir возвращает каталог кэша изображений.
 func Dir() (string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil || base == "" {
 		base = os.TempDir()
 	}
-	dir := filepath.Join(base, "officegymnastics", "images")
+	dir := filepath.Join(base, "officenotifications", "images")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	return dir, nil
 }
 
-// Clear удаляет все файлы кэша картинок (каталог создаётся заново пустым).
+// Clear удаляет все файлы кэша изображений (каталог создаётся заново пустым).
 func Clear() error {
 	base, err := os.UserCacheDir()
 	if err != nil || base == "" {
 		base = os.TempDir()
 	}
-	dir := filepath.Join(base, "officegymnastics", "images")
+	// Старое имя каталога после переименования продукта.
+	_ = os.RemoveAll(filepath.Join(base, "officegymnastics", "images"))
+	dir := filepath.Join(base, "officenotifications", "images")
 	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("очистка кэша картинок: %w", err)
+		return fmt.Errorf("очистка кэша изображений: %w", err)
 	}
 	return os.MkdirAll(dir, 0o755)
 }
@@ -65,7 +67,7 @@ func Ensure(checksum string, data []byte, contentType string) (string, error) {
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
-		return "", fmt.Errorf("кэш картинки: %w", err)
+		return "", fmt.Errorf("кэш изображения: %w", err)
 	}
 	return path, nil
 }

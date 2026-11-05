@@ -1,5 +1,4 @@
 from __future__ import annotations
-from collections import defaultdict
 from datetime import datetime, time, timedelta
 import hashlib
 from uuid import UUID, uuid4
@@ -32,11 +31,14 @@ from schemas.notifications import (
     BroadcastCreate,
     BroadcastResponse,
     ExclusionCreate,
+    ExclusionUpdate,
     KindCreate,
     KindUpdate,
     PayloadCreate,
     PayloadResponse,
+    PayloadUpdate,
     ScheduleCreate,
+    ScheduleUpdate,
 )
 from utils.notification_preview_html import build_payload_preview_html
 
@@ -87,21 +89,15 @@ def exclusion_matches(
     *,
     username: str,
     hostname: str,
-    day: datetime,
 ) -> bool:
     """Проверить, применяется ли исключение к агенту."""
     if exclusion.username and exclusion.username.lower() != username.lower():
         return False
-    if exclusion.hostname and exclusion.hostname.lower() != hostname.lower():
-        return False
-    d = day.date()
-    if exclusion.date_from and d < exclusion.date_from:
-        return False
-    return not (exclusion.date_to is not None and d > exclusion.date_to)
+    return not (exclusion.hostname and exclusion.hostname.lower() != hostname.lower())
 
 
 def payload_to_response(payload: NotificationPayload) -> PayloadResponse:
-    """Собрать ответ payload без бинарных данных файла."""
+    """Собрать ответ уведомления без бинарных данных файла."""
     file_meta = payload.file
     return PayloadResponse(
         id=payload.id,
@@ -113,8 +109,6 @@ def payload_to_response(payload: NotificationPayload) -> PayloadResponse:
         file_checksum=file_meta.checksum if file_meta else None,
         has_file=payload.file_id is not None,
         is_active=payload.is_active,
-        valid_from=payload.valid_from,
-        valid_to=payload.valid_to,
         preview_url=f"/api/v1/payloads/{payload.id}/preview",
         created_at=payload.created_at,
         updated_at=payload.updated_at,
@@ -190,10 +184,26 @@ async def require_kind_by_code(db: AsyncSession, code: str) -> NotificationKind:
 
 
 async def require_payload_by_id(db: AsyncSession, payload_id: UUID) -> NotificationPayload:
-    """Вернуть payload по id или NotFoundError."""
+    """Вернуть уведомление по id или NotFoundError."""
     entity = await repo.get_payload_by_id(db, payload_id)
     if entity is None:
-        raise NotFoundError("Текст уведомления не найден")
+        raise NotFoundError("Уведомление не найдено")
+    return entity
+
+
+async def require_schedule_by_id(db: AsyncSession, schedule_id: UUID) -> NotificationSchedule:
+    """Вернуть расписание по id или NotFoundError."""
+    entity = await repo.get_schedule_by_id(db, schedule_id)
+    if entity is None:
+        raise NotFoundError("Расписание не найдено")
+    return entity
+
+
+async def require_exclusion_by_id(db: AsyncSession, exclusion_id: UUID) -> NotificationExclusion:
+    """Вернуть исключение по id или NotFoundError."""
+    entity = await repo.get_exclusion_by_id(db, exclusion_id)
+    if entity is None:
+        raise NotFoundError("Исключение не найдено")
     return entity
 
 
@@ -212,10 +222,10 @@ async def build_payload_preview_page(db: AsyncSession, payload_id: UUID) -> str:
 
 
 async def get_payload_image_content(db: AsyncSession, payload_id: UUID) -> tuple[bytes, str]:
-    """Вернуть байты картинки payload или NotFoundError."""
+    """Вернуть байты изображения уведомления или NotFoundError."""
     payload = await require_payload_by_id(db, payload_id)
     if payload.file_id is None:
-        raise NotFoundError("У этого текста нет картинки")
+        raise NotFoundError("У этого уведомления нет изображения")
     return await get_file_content(db, payload.file_id)
 
 
@@ -256,20 +266,23 @@ async def update_kind(db: AsyncSession, kind_id: UUID, data: KindUpdate) -> Noti
     if data.is_active is not None:
         entity.is_active = data.is_active
     await flush_entity(db)
-    await refresh_entity(db, entity)
-    return entity
+    return await require_kind_by_id(db, kind_id)
+
+
+async def delete_kind(db: AsyncSession, kind_id: UUID) -> None:
+    """Физически удалить вид уведомления (каскадно связанные записи)."""
+    entity = await require_kind_by_id(db, kind_id)
+    await repo.delete_kind(db, entity)
 
 
 async def create_payload(db: AsyncSession, data: PayloadCreate) -> PayloadResponse:
-    """Создать текстовый payload (картинка — отдельным эндпоинтом)."""
+    """Создать уведомление (изображение — отдельным эндпоинтом)."""
     await require_kind_by_id(db, data.kind_id)
     entity = NotificationPayload(
         kind_id=data.kind_id,
         title=data.title.strip(),
         body=data.body.strip(),
         is_active=data.is_active,
-        valid_from=data.valid_from,
-        valid_to=data.valid_to,
     )
     created = await repo.create_payload(db, entity)
     return payload_to_response(created)
@@ -283,7 +296,7 @@ async def set_payload_image(
     content_type: str,
     original_name: str | None = None,
 ) -> PayloadResponse:
-    """Сохранить файл в notification_files и привязать к payload."""
+    """Сохранить файл в notification_files и привязать к уведомлению."""
     payload = await require_payload_by_id(db, payload_id)
     if not content:
         raise DomainValidationError("Пустой файл")
@@ -300,15 +313,40 @@ async def set_payload_image(
     if old_file_id is not None:
         old_file = await repo.get_file_by_id(db, old_file_id)
         if old_file is not None:
-            old_file.soft_delete()
-            await flush_entity(db)
+            await repo.delete_file(db, old_file)
     refreshed = await require_payload_by_id(db, payload_id)
     return payload_to_response(refreshed)
 
 
+async def update_payload(db: AsyncSession, payload_id: UUID, data: PayloadUpdate) -> PayloadResponse:
+    """Обновить уведомление."""
+    entity = await require_payload_by_id(db, payload_id)
+    fields = data.model_dump(exclude_unset=True)
+    if "title" in fields and data.title is not None:
+        entity.title = data.title.strip()
+    if "body" in fields and data.body is not None:
+        entity.body = data.body.strip()
+    if "is_active" in fields and data.is_active is not None:
+        entity.is_active = data.is_active
+    await flush_entity(db)
+    refreshed = await require_payload_by_id(db, payload_id)
+    return payload_to_response(refreshed)
+
+
+async def delete_payload(db: AsyncSession, payload_id: UUID) -> None:
+    """Физически удалить уведомление и связанный файл, если он есть."""
+    entity = await require_payload_by_id(db, payload_id)
+    file_id = entity.file_id
+    await repo.delete_payload(db, entity)
+    if file_id is not None:
+        file_entity = await repo.get_file_by_id(db, file_id)
+        if file_entity is not None:
+            await repo.delete_file(db, file_entity)
+
+
 async def create_schedule(db: AsyncSession, data: ScheduleCreate) -> NotificationSchedule:
-    """Создать расписание вида."""
-    await require_kind_by_id(db, data.kind_id)
+    """Создать расписание для конкретного уведомления."""
+    await require_payload_by_id(db, data.payload_id)
     if data.mode == ScheduleMode.FIXED_TIMES.value:
         if not data.fixed_times:
             raise DomainValidationError("Для fixed_times нужен непустой список времён")
@@ -317,7 +355,7 @@ async def create_schedule(db: AsyncSession, data: ScheduleCreate) -> Notificatio
     if data.mode == ScheduleMode.INTERVAL.value and not data.interval_minutes:
         raise DomainValidationError("Для interval нужен interval_minutes")
     entity = NotificationSchedule(
-        kind_id=data.kind_id,
+        payload_id=data.payload_id,
         mode=data.mode,
         fixed_times=list(data.fixed_times),
         interval_minutes=data.interval_minutes,
@@ -326,25 +364,91 @@ async def create_schedule(db: AsyncSession, data: ScheduleCreate) -> Notificatio
         work_end=data.work_end,
         is_active=data.is_active,
     )
-    return await repo.create_schedule(db, entity)
+    created = await repo.create_schedule(db, entity)
+    return await require_schedule_by_id(db, created.id)
+
+
+async def update_schedule(db: AsyncSession, schedule_id: UUID, data: ScheduleUpdate) -> NotificationSchedule:
+    """Обновить расписание."""
+    entity = await require_schedule_by_id(db, schedule_id)
+    fields = data.model_dump(exclude_unset=True)
+    if "payload_id" in fields and data.payload_id is not None:
+        await require_payload_by_id(db, data.payload_id)
+        entity.payload_id = data.payload_id
+    mode = data.mode if "mode" in fields and data.mode is not None else entity.mode
+    fixed_times = (
+        data.fixed_times if "fixed_times" in fields and data.fixed_times is not None else list(entity.fixed_times)
+    )
+    interval_minutes = data.interval_minutes if "interval_minutes" in fields else entity.interval_minutes
+    if mode == ScheduleMode.FIXED_TIMES.value:
+        if not fixed_times:
+            raise DomainValidationError("Для fixed_times нужен непустой список времён")
+        for item in fixed_times:
+            _parse_hhmm(item)
+    if mode == ScheduleMode.INTERVAL.value and not interval_minutes:
+        raise DomainValidationError("Для interval нужен interval_minutes")
+    if "mode" in fields and data.mode is not None:
+        entity.mode = data.mode
+    if "fixed_times" in fields and data.fixed_times is not None:
+        entity.fixed_times = list(data.fixed_times)
+    if "interval_minutes" in fields:
+        entity.interval_minutes = data.interval_minutes
+    if "workdays_only" in fields and data.workdays_only is not None:
+        entity.workdays_only = data.workdays_only
+    if "work_start" in fields:
+        entity.work_start = data.work_start
+    if "work_end" in fields:
+        entity.work_end = data.work_end
+    if "is_active" in fields and data.is_active is not None:
+        entity.is_active = data.is_active
+    await flush_entity(db)
+    return await require_schedule_by_id(db, schedule_id)
+
+
+async def delete_schedule(db: AsyncSession, schedule_id: UUID) -> None:
+    """Физически удалить расписание."""
+    entity = await require_schedule_by_id(db, schedule_id)
+    await repo.delete_schedule(db, entity)
 
 
 async def create_exclusion(db: AsyncSession, data: ExclusionCreate) -> NotificationExclusion:
     """Создать исключение."""
     if data.kind_id is not None:
         await require_kind_by_id(db, data.kind_id)
-    if data.date_from and data.date_to and data.date_to < data.date_from:
-        raise DomainValidationError("date_to раньше date_from")
     entity = NotificationExclusion(
         kind_id=data.kind_id,
         username=data.username.strip() if data.username else None,
         hostname=data.hostname.strip() if data.hostname else None,
-        date_from=data.date_from,
-        date_to=data.date_to,
         reason=data.reason,
         is_active=data.is_active,
     )
     return await repo.create_exclusion(db, entity)
+
+
+async def update_exclusion(db: AsyncSession, exclusion_id: UUID, data: ExclusionUpdate) -> NotificationExclusion:
+    """Обновить исключение."""
+    entity = await require_exclusion_by_id(db, exclusion_id)
+    fields = data.model_dump(exclude_unset=True)
+    if "kind_id" in fields:
+        if data.kind_id is not None:
+            await require_kind_by_id(db, data.kind_id)
+        entity.kind_id = data.kind_id
+    if "username" in fields:
+        entity.username = data.username.strip() if data.username else None
+    if "hostname" in fields:
+        entity.hostname = data.hostname.strip() if data.hostname else None
+    if "reason" in fields:
+        entity.reason = data.reason
+    if "is_active" in fields and data.is_active is not None:
+        entity.is_active = data.is_active
+    await flush_entity(db)
+    return await require_exclusion_by_id(db, exclusion_id)
+
+
+async def delete_exclusion(db: AsyncSession, exclusion_id: UUID) -> None:
+    """Физически удалить исключение."""
+    entity = await require_exclusion_by_id(db, exclusion_id)
+    await repo.delete_exclusion(db, entity)
 
 
 async def _try_create_delivery(db: AsyncSession, entity: NotificationDelivery) -> NotificationDelivery | None:
@@ -362,10 +466,9 @@ def _is_excluded(
     kind_id: UUID,
     username: str,
     hostname: str,
-    day: datetime,
 ) -> bool:
     relevant = [ex for ex in exclusions if ex.kind_id is None or ex.kind_id == kind_id]
-    return any(exclusion_matches(ex, username=username, hostname=hostname, day=day) for ex in relevant)
+    return any(exclusion_matches(ex, username=username, hostname=hostname) for ex in relevant)
 
 
 async def _push_delivery(
@@ -487,7 +590,6 @@ async def _fan_out_to_registrations(
             kind_id=kind.id,
             username=registration.username,
             hostname=registration.hostname,
-            day=now,
         ):
             continue
         targeted += 1
@@ -561,13 +663,13 @@ async def create_broadcast(db: AsyncSession, data: BroadcastCreate) -> Broadcast
     if data.payload_id is not None:
         payload = await require_payload_by_id(db, data.payload_id)
         if payload.kind_id != kind.id:
-            raise DomainValidationError("payload_id не принадлежит указанному виду")
+            raise DomainValidationError("Уведомление не принадлежит указанному виду")
         if not payload.is_active:
-            raise DomainValidationError("Payload неактивен")
+            raise DomainValidationError("Уведомление неактивно")
     else:
-        payloads = await repo.list_active_payloads_for_kinds(db, [kind.id], now)
+        payloads = await repo.list_active_payloads_for_kinds(db, [kind.id])
         if not payloads:
-            raise DomainValidationError(f"Нет активного payload для вида {kind.code!r}")
+            raise DomainValidationError(f"Нет активного уведомления для вида {kind.code!r}")
         payload = payloads[0]
     priority = (data.priority or "urgent").strip() or "urgent"
     event_key = f"broadcast:{uuid4()}"
@@ -595,32 +697,22 @@ async def run_schedule_tick(db: AsyncSession) -> int:
     now = now_local()
     slot_at = now.replace(second=0, microsecond=0)
     event_key = _slot_event_key(slot_at)
-    kinds = await repo.list_kinds(db, active_only=True)
-    if not kinds:
-        return 0
-    kind_ids = [kind.id for kind in kinds]
-    schedules = await repo.list_active_schedules_for_kinds(db, kind_ids)
-    payloads = await repo.list_active_payloads_for_kinds(db, kind_ids, now)
-    schedules_by_kind: dict[UUID, list[NotificationSchedule]] = defaultdict(list)
-    for schedule in schedules:
-        schedules_by_kind[schedule.kind_id].append(schedule)
-    payloads_by_kind: dict[UUID, list[NotificationPayload]] = defaultdict(list)
-    for payload in payloads:
-        payloads_by_kind[payload.kind_id].append(payload)
-
+    schedules = await repo.list_active_schedules_with_payload(db)
     pushed = 0
-    for kind in kinds:
-        if not any(schedule_matches(sch, now) for sch in schedules_by_kind[kind.id]):
+    for schedule in schedules:
+        if not schedule_matches(schedule, now):
             continue
-        kind_payloads = payloads_by_kind[kind.id]
-        if not kind_payloads:
+        payload = schedule.payload
+        if payload is None or payload.deleted_at is not None or not payload.is_active:
             continue
-        payload = kind_payloads[0]
+        kind = payload.kind
+        if kind is None or kind.deleted_at is not None or not kind.is_active:
+            continue
         _targeted, delivered, _pending = await _fan_out_to_registrations(
             db,
             kind=kind,
             payload=payload,
-            event_key=event_key,
+            event_key=f"{event_key}:{payload.id}",
             slot_at=slot_at,
             priority="normal",
             now=now,
@@ -637,14 +729,18 @@ async def list_kinds(db: AsyncSession, *, active_only: bool = False) -> list[Not
 
 
 async def list_payloads(db: AsyncSession, kind_id: UUID | None = None) -> list[PayloadResponse]:
-    """Вернуть список payload с метаданными файла."""
+    """Вернуть список уведомлений с метаданными файла."""
     items = await repo.list_payloads(db, kind_id=kind_id)
     return [payload_to_response(item) for item in items]
 
 
-async def list_schedules(db: AsyncSession, kind_id: UUID | None = None) -> list[NotificationSchedule]:
+async def list_schedules(
+    db: AsyncSession,
+    kind_id: UUID | None = None,
+    payload_id: UUID | None = None,
+) -> list[NotificationSchedule]:
     """Вернуть список расписаний."""
-    return await repo.list_schedules(db, kind_id=kind_id)
+    return await repo.list_schedules(db, kind_id=kind_id, payload_id=payload_id)
 
 
 async def list_exclusions(db: AsyncSession) -> list[NotificationExclusion]:

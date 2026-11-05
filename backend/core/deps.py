@@ -4,8 +4,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.config import settings
 from core.database import get_db
 from core.exceptions import ForbiddenError
+from core.security import get_current_user
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
+CurrentUser = Annotated[dict, Depends(get_current_user)]
 
 
 def require_agent_token(x_agent_token: Annotated[str | None, Header(alias="X-Agent-Token")] = None) -> None:

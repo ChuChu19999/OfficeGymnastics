@@ -4,13 +4,18 @@ set -e
 # Миграция со старых версий: cron больше не используется.
 if [ -f /etc/crontab ]; then
   sed -i '/BEGIN officegymnastics/,/END officegymnastics/d' /etc/crontab 2>/dev/null || true
+  sed -i '/BEGIN officenotifications/,/END officenotifications/d' /etc/crontab 2>/dev/null || true
 fi
-rm -f /etc/cron.d/officegymnastics /usr/lib/officegymnastics/cron-notify.sh
+rm -f /etc/cron.d/officegymnastics /etc/cron.d/officenotifications \
+  /usr/lib/officegymnastics/cron-notify.sh /usr/lib/officenotifications/cron-notify.sh
+# Старое имя бинаря/автостарта после переименования пакета.
+rm -f /usr/bin/officegymnastics /etc/xdg/autostart/officegymnastics.desktop
+pkill -x officegymnastics 2>/dev/null || true
 
 # Запустить агент в уже открытых графических сессиях (без перелогина).
 # На upgrade prerm уже остановил старые процессы — поднимаем заново.
 start_for_active_sessions() {
-  bin=/usr/bin/officegymnastics
+  bin=/usr/bin/officenotifications
   [ -x "$bin" ] || return 0
   command -v loginctl >/dev/null 2>&1 || return 0
 
@@ -40,7 +45,7 @@ start_for_active_sessions() {
     runtime="/run/user/${uid_num}"
     [ -d "$runtime" ] || continue
 
-    if pgrep -u "$uid_num" -x officegymnastics >/dev/null 2>&1; then
+    if pgrep -u "$uid_num" -x officenotifications >/dev/null 2>&1; then
       continue
     fi
 

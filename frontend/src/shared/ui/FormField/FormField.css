@@ -1,0 +1,21 @@
+.form-field-label-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  line-height: 1.4;
+}
+
+.form-field-tooltip-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  flex-shrink: 0;
+  cursor: help;
+}
+
+.form-field-tooltip-icon {
+  display: block;
+  color: rgba(0, 0, 0, 0.45);
+}

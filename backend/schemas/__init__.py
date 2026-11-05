@@ -9,15 +9,19 @@ from schemas.notifications import (
     BroadcastResponse,
     ExclusionCreate,
     ExclusionResponse,
+    ExclusionUpdate,
     HealthResponse,
     KindCreate,
     KindResponse,
     KindUpdate,
     PayloadCreate,
     PayloadResponse,
+    PayloadUpdate,
     ScheduleCreate,
     ScheduleResponse,
+    ScheduleUpdate,
 )
+from schemas.user import UserResponse
 
 __all__ = [
     "AgentAckRequest",
@@ -30,12 +34,16 @@ __all__ = [
     "BroadcastResponse",
     "ExclusionCreate",
     "ExclusionResponse",
+    "ExclusionUpdate",
     "HealthResponse",
     "KindCreate",
     "KindResponse",
     "KindUpdate",
     "PayloadCreate",
     "PayloadResponse",
+    "PayloadUpdate",
     "ScheduleCreate",
     "ScheduleResponse",
+    "ScheduleUpdate",
+    "UserResponse",
 ]

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OUT_DIR="${ROOT}/packages"
 STAGE="${ROOT}/.build/deb"
-PKG_NAME="officegymnastics"
+PKG_NAME="officenotifications"
 PKG_VERSION="1.0.0"
 PKG_ARCH="amd64"
 DEB_NAME="${PKG_NAME}_${PKG_VERSION}_${PKG_ARCH}.deb"
@@ -24,17 +24,17 @@ export CGO_ENABLED=0
 export GOOS=linux
 export GOARCH=amd64
 
-go build -trimpath -ldflags="-s -w" -o "${ROOTFS}/usr/bin/officegymnastics" "${ROOT}/cmd/officegym"
+go build -trimpath -ldflags="-s -w" -o "${ROOTFS}/usr/bin/officenotifications" "${ROOT}/cmd/officenotifications"
 
-cp -f "${ROOT}/packaging/officegymnastics.desktop" "${ROOTFS}/etc/xdg/autostart/officegymnastics.desktop"
+cp -f "${ROOT}/packaging/officenotifications.desktop" "${ROOTFS}/etc/xdg/autostart/officenotifications.desktop"
 cp -f "${ROOT}/packaging/postinst" "${ROOTFS}/DEBIAN/postinst"
 cp -f "${ROOT}/packaging/prerm" "${ROOTFS}/DEBIAN/prerm"
 
 chmod 0755 \
-  "${ROOTFS}/usr/bin/officegymnastics" \
+  "${ROOTFS}/usr/bin/officenotifications" \
   "${ROOTFS}/DEBIAN/postinst" \
   "${ROOTFS}/DEBIAN/prerm"
-chmod 0644 "${ROOTFS}/etc/xdg/autostart/officegymnastics.desktop"
+chmod 0644 "${ROOTFS}/etc/xdg/autostart/officenotifications.desktop"
 
 SIZE_KB="$(du -sk "${ROOTFS}" | awk '{print $1}')"
 
@@ -44,11 +44,11 @@ Version: ${PKG_VERSION}
 Section: utils
 Priority: optional
 Architecture: ${PKG_ARCH}
-Maintainer: Office Gymnastics <officegymnastics@local>
+Maintainer: Office Notifications <officenotifications@local>
 Installed-Size: ${SIZE_KB}
-Description: Агент desktop-уведомлений (Office Gymnastics)
- Демон в сессии пользователя опрашивает Office Notifications API
- и показывает уведомления (текст + картинка).
+Description: Агент desktop-уведомлений (Office Notifications)
+ Демон в сессии пользователя принимает webhook от Office Notifications API
+ и показывает уведомления (заголовок, текст, опционально изображение).
 EOF
 
 if ! command -v dpkg-deb >/dev/null 2>&1; then

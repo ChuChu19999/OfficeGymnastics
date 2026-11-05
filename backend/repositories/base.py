@@ -33,6 +33,12 @@ async def refresh_entity(db: AsyncSession, entity: BaseModel) -> None:
     await db.refresh(entity)
 
 
+async def delete_and_flush(db: AsyncSession, entity: BaseModel) -> None:
+    """Физически удалить сущность и выполнить flush."""
+    await db.delete(entity)
+    await db.flush()
+
+
 async def execute_scalar_one_or_none(
     db: AsyncSession,
     query: Select[tuple[T]],

@@ -18,7 +18,7 @@ type SessionPolicy struct {
 	RequireUnlocked bool `json:"require_unlocked"`
 }
 
-// Config — настройки агента (вшиваются в бинарник; расписание и тексты — на сервере).
+// Config — настройки агента (вшиваются в бинарник; расписание и уведомления — на сервере).
 type Config struct {
 	APIBaseURL             string        `json:"api_base_url"`
 	AgentToken             string        `json:"agent_token"`

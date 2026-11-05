@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"sync"
 
-	"git.gd-urengpy.gazprom.ru/ORIV/OfficeGymnastics/internal/api"
+	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/api"
 )
 
 // NotifyHandler обрабатывает POST /v1/notify от backend.

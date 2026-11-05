@@ -1,0 +1,1 @@
+export { lazyNamedPage } from './lazyNamedPage';

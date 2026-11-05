@@ -75,7 +75,7 @@ func (s Sender) notifySendWithImage(
 		body = body + "\n\nНажмите «Открыть изображение», чтобы посмотреть полностью"
 	}
 	args := []string{
-		"--app-name=OfficeGymnastics",
+		"--app-name=OfficeNotifications",
 		"--urgency=normal",
 		fmt.Sprintf("--expire-time=%d", expireSec*1000),
 		"--hint=string:image-path:" + imagePath,
@@ -108,7 +108,7 @@ func (s Sender) notifySendWithImage(
 
 func (s Sender) notifySendPlain(notifySendPath, title, message string, expireSec int, onClosed func()) error {
 	args := []string{
-		"--app-name=OfficeGymnastics",
+		"--app-name=OfficeNotifications",
 		"--urgency=normal",
 		fmt.Sprintf("--expire-time=%d", expireSec*1000),
 		"--print-id",

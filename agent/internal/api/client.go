@@ -125,7 +125,7 @@ func (c *Client) Ack(deliveryIDs []string) error {
 	}, nil)
 }
 
-// DownloadImage скачивает картинку payload (относительный или абсолютный URL).
+// DownloadImage скачивает изображение уведомления (относительный или абсолютный URL).
 func (c *Client) DownloadImage(imageURL string) ([]byte, string, error) {
 	url := imageURL
 	if strings.HasPrefix(imageURL, "/") {

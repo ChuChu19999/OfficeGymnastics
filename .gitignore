@@ -5,6 +5,10 @@ venv/
 .ruff_cache/
 .import_linter_cache/
 
+# Frontend
+node_modules/
+dist/
+
 # ENV
 .env
 
