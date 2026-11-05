@@ -42,10 +42,16 @@ class Settings(BaseSettings):
 
     # TTL недоставленных уведомлений, отдаваемых при register.
     PENDING_DELIVERY_TTL_HOURS: int = 24
-    # Таймаут HTTP POST webhook на агент.
-    AGENT_WEBHOOK_TIMEOUT_SECONDS: float = 5.0
+    # Таймаут HTTP POST webhook на агент (LAN: 3 с достаточно).
+    AGENT_WEBHOOK_TIMEOUT_SECONDS: float = 3.0
+    # Сколько webhook слать одновременно при fan-out.
+    AGENT_WEBHOOK_CONCURRENCY: int = 100
+    # Не пушить webhook, если last_seen_at старше N секунд (доставка останется pending).
+    AGENT_ONLINE_GRACE_SECONDS: int = 900
     # Интервал серверного прогона расписания.
     SCHEDULE_TICK_INTERVAL_SECONDS: int = 60
+    # Удалять строки notification_deliveries старше N дней (раз в сутки).
+    DELIVERY_RETENTION_DAYS: int = 2
 
     CERT_PATH: str = ""
 

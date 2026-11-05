@@ -1,7 +1,7 @@
 from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
 from models.notification import (
@@ -324,28 +324,29 @@ async def get_delivery_by_event(
     return await execute_scalar_one_or_none(db, query)
 
 
-async def get_open_delivery(
+async def list_open_deliveries_for_payload(
     db: AsyncSession,
     *,
     kind_id: UUID,
     payload_id: UUID,
-    username: str,
-    hostname: str,
     since: datetime,
-) -> NotificationDelivery | None:
-    """Вернуть незакрытую доставку с тем же видом и уведомлением у агента (новее since)."""
+) -> list[NotificationDelivery]:
+    """Вернуть незакрытые доставки данного вида+уведомления новее since."""
     query = (
         select(NotificationDelivery)
         .where(
             NotificationDelivery.kind_id == kind_id,
             NotificationDelivery.payload_id == payload_id,
-            NotificationDelivery.username == username,
-            NotificationDelivery.hostname == hostname,
             NotificationDelivery.acked_at.is_(None),
             NotificationDelivery.created_at >= since,
         )
         .order_by(NotificationDelivery.created_at.desc())
-        .limit(1)
     )
     query = filter_not_deleted(query, NotificationDelivery.deleted_at)
-    return await execute_scalar_one_or_none(db, query)
+    return await execute_scalars_all(db, query)
+
+
+async def delete_deliveries_older_than(db: AsyncSession, *, cutoff: datetime) -> int:
+    """Физически удалить доставки старше cutoff. Вернуть число удалённых строк."""
+    result = await db.execute(delete(NotificationDelivery).where(NotificationDelivery.created_at < cutoff))
+    return int(getattr(result, "rowcount", 0) or 0)

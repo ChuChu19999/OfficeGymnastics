@@ -7,13 +7,20 @@ from services import notifications as svc
 
 
 async def schedule_loop(stop: asyncio.Event) -> None:
-    """Каждые SCHEDULE_TICK_INTERVAL_SECONDS вызывать run_schedule_tick."""
+    """Каждые SCHEDULE_TICK_INTERVAL_SECONDS — tick; раз в сутки — чистка доставок."""
     interval = max(5, int(settings.SCHEDULE_TICK_INTERVAL_SECONDS))
+    last_purge_day: str | None = None
     logger.info("schedule loop started, interval={}s", interval)
     while not stop.is_set():
         try:
             async with AsyncSessionLocal() as session:
                 await svc.run_schedule_tick(session)
+                today = svc.now_local().date().isoformat()
+                if last_purge_day != today:
+                    deleted = await svc.purge_old_deliveries(session)
+                    last_purge_day = today
+                    if deleted == 0:
+                        logger.info("delivery purge: за {} новых удалений нет", today)
                 await session.commit()
         except asyncio.CancelledError:
             raise

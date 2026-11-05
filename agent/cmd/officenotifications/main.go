@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/url"
 	"os"
@@ -117,11 +118,39 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 		}
 	}
 
+	// Случайная пауза, чтобы 8000 ПК не стучались в API одновременно.
+	waitJitter := func(maxSec int) bool {
+		if maxSec <= 0 {
+			return true
+		}
+		delay := time.Duration(rand.IntN(maxSec+1)) * time.Second
+		if delay <= 0 {
+			return true
+		}
+		fmt.Printf("register jitter: ждём %s\n", delay)
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return true
+		}
+	}
+
+	if !waitJitter(cfg.ReregisterEverySeconds) {
+		return
+	}
 	doRegister()
 	ticker := time.NewTicker(time.Duration(cfg.ReregisterEverySeconds) * time.Second)
 	defer ticker.Stop()
 
 	fmt.Printf("agent started: webhook %s, api=%s\n", cfg.ListenAddr(), cfg.APIBaseURL)
+
+	periodicJitter := cfg.ReregisterEverySeconds / 3
+	if periodicJitter < 1 {
+		periodicJitter = 1
+	}
 
 	for {
 		select {
@@ -132,6 +161,9 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 		case err := <-serverErr:
 			fatalf("webhook server: %v", err)
 		case <-ticker.C:
+			if !waitJitter(periodicJitter) {
+				return
+			}
 			doRegister()
 		}
 	}
@@ -143,8 +175,9 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 	urgent := strings.EqualFold(item.Priority, "urgent")
 	endHold, ok := gate.TryBegin(item.KindCode, item.PayloadID)
 	if !ok {
+		// Окно того же вида+уведомления ещё на экране — не ack, иначе сервер шлёт новое.
 		fmt.Printf("skipped duplicate open: %s/%s (%s)\n", item.KindCode, item.PayloadID, item.DeliveryID)
-		return true, nil
+		return false, nil
 	}
 
 	sess := session.Inspect()

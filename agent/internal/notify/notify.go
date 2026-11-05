@@ -19,8 +19,9 @@ type Sender struct {
 	ExpireSeconds int
 }
 
-// Show показывает уведомление. onClosed вызывается один раз при закрытии:
-// крестик Fly / таймаут / CloseNotification — сигнал D-Bus NotificationClosed.
+// Show показывает уведомление. onClosed вызывается один раз только при закрытии окна:
+// крестик Fly / автоскрытие по expire — сигнал D-Bus NotificationClosed.
+// Выход процесса notify-send сам по себе закрытием не считается.
 func (s Sender) Show(title, message, imagePath string, onClosed func()) error {
 	done := onceFunc(onClosed)
 	expire := s.ExpireSeconds
@@ -95,28 +96,27 @@ func (s Sender) notifySend(title, message, imagePath string, expireSec int, onCl
 		timeout = 24 * time.Hour
 	}
 
-	// Крестик Fly / таймаут → NotificationClosed → onClosed (ack на бэке).
-	// Параллельно ждём выход notify-send (действие или закрытие), как запасной путь.
-	if idErr != nil {
-		fmt.Printf("warn: не удалось прочитать id уведомления: %v\n", idErr)
-		go func() {
-			_, _ = io.Copy(io.Discard, stdout)
-			_ = cmd.Wait()
-			onClosed()
-		}()
-		return nil
-	}
-
-	go waitNotificationClosed(id, timeout, onClosed)
 	go func() {
 		rest, _ := io.ReadAll(stdout)
 		_ = cmd.Wait()
 		if hasImage && actionInvoked(string(rest)) {
 			openImage(imagePath)
 		}
-		// Если D-Bus не поймал закрытие, а процесс уже вышел — всё равно ack.
-		onClosed()
 	}()
+
+	if idErr != nil {
+		fmt.Printf("warn: не удалось прочитать id уведомления: %v\n", idErr)
+		// Без id D-Bus не поймать — ack только по запасному таймауту, не по выходу notify-send.
+		go func() {
+			timer := time.NewTimer(timeout)
+			defer timer.Stop()
+			<-timer.C
+			onClosed()
+		}()
+		return nil
+	}
+
+	go waitNotificationClosed(id, timeout, onClosed)
 	return nil
 }
 
