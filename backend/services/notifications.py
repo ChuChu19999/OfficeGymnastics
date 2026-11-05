@@ -1,6 +1,7 @@
 from __future__ import annotations
 from datetime import datetime, time, timedelta
 import hashlib
+from urllib.parse import quote
 from uuid import UUID, uuid4
 import pendulum
 from sqlalchemy.exc import IntegrityError
@@ -207,11 +208,20 @@ async def require_exclusion_by_id(db: AsyncSession, exclusion_id: UUID) -> Notif
     return entity
 
 
-async def build_payload_preview_page(db: AsyncSession, payload_id: UUID) -> str:
+async def build_payload_preview_page(
+    db: AsyncSession,
+    payload_id: UUID,
+    *,
+    access_token: str | None = None,
+) -> str:
     """Собрать HTML-страницу превью уведомления."""
     payload = await require_payload_by_id(db, payload_id)
     kind = await require_kind_by_id(db, payload.kind_id)
-    image_url = f"/api/v1/payloads/{payload.id}/image" if payload.file_id is not None else None
+    image_url = None
+    if payload.file_id is not None:
+        image_url = f"/api/v1/payloads/{payload.id}/image"
+        if access_token:
+            image_url = f"{image_url}?access_token={quote(access_token, safe='')}"
     return build_payload_preview_html(
         title=payload.title,
         body=payload.body,

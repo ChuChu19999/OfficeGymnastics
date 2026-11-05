@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
-from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, Response
 from core.auth_decorators import IsAuthenticated
 from core.deps import DbSession, require_agent_token
@@ -188,8 +188,9 @@ async def delete_payload(payload_id: UUID, db: DbSession) -> None:
     responses={200: {"content": {"text/html": {}}}},
 )
 # @IsAuthenticated
-async def preview_payload(payload_id: UUID, db: DbSession) -> HTMLResponse:
-    html = await svc.build_payload_preview_page(db, payload_id)
+async def preview_payload(payload_id: UUID, request: Request, db: DbSession) -> HTMLResponse:
+    access_token = request.query_params.get("access_token")
+    html = await svc.build_payload_preview_page(db, payload_id, access_token=access_token)
     return HTMLResponse(content=html)
 
 

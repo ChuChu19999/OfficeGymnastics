@@ -4,6 +4,7 @@ import { EditPayloadModal } from '@/features/EditPayloadModal';
 import { UploadPayloadImageModal } from '@/features/UploadPayloadImageModal';
 import { useSchedules } from '@/entities/Schedule';
 import { API_URL } from '@/shared/config';
+import { KeycloakService } from '@/shared/lib/keycloak';
 import { Button } from '@/shared/ui/Button';
 import { ConfirmationModal } from '@/shared/ui/ConfirmationModal';
 import { DeleteOutlined, EditOutlined, PlusOutlined, ThunderboltOutlined } from '@/shared/ui/icons';
@@ -11,6 +12,15 @@ import { LoadingCard } from '@/shared/ui/LoadingCard';
 import { TableEmptyState } from '@/shared/ui/TableEmptyState';
 import { usePayloadsPanel } from '../model/usePayloadsPanel';
 import './PayloadsPanel.css';
+
+const openPayloadPreview = (previewUrl: string) => {
+  const url = new URL(`${API_URL}${previewUrl}`);
+  const token = KeycloakService.getToken();
+  if (token) {
+    url.searchParams.set('access_token', token);
+  }
+  window.open(url.toString(), '_blank', 'noopener,noreferrer');
+};
 
 interface PayloadsPanelProps {
   kindId?: string;
@@ -93,9 +103,7 @@ const PayloadsPanel = ({ kindId, kindCode, embedded = false }: PayloadsPanelProp
                   <Button
                     type="link"
                     size="small"
-                    href={`${API_URL}${item.preview_url}`}
-                    target="_blank"
-                    rel="noreferrer"
+                    onClick={() => openPayloadPreview(item.preview_url)}
                   >
                     Превью
                   </Button>
