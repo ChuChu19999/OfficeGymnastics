@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -52,11 +53,24 @@ type RegisterResponse struct {
 }
 
 // New создаёт клиент с таймаутом.
+// Proxy: nil — не использовать HTTP(S)_PROXY из окружения: до HAProxy/API
+// агент ходит напрямую (как curl --noproxy '*'), иначе в контуре часто TLS timeout.
 func New(baseURL, token string) *Client {
+	transport := &http.Transport{
+		Proxy: nil,
+		DialContext: (&net.Dialer{
+			Timeout:   10 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		Token:   token,
-		HTTP:    &http.Client{Timeout: 15 * time.Second},
+		HTTP: &http.Client{
+			Timeout:   15 * time.Second,
+			Transport: transport,
+		},
 	}
 }
 

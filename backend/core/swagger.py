@@ -1,5 +1,4 @@
 from pathlib import Path
-from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
@@ -17,14 +16,27 @@ except ImportError:
     swagger_ui_bundle = None
 
 
-def get_swagger_ui_html_local(*args: Any, **kwargs: Any) -> HTMLResponse:
+def _public_prefix(request: Request) -> str:
+    """Префикс за прокси (/officegym), чтобы статика и openapi не били в корень хоста."""
+    forwarded = (request.headers.get("x-forwarded-prefix") or "").rstrip("/")
+    root = str(request.scope.get("root_path") or "").rstrip("/")
+    return forwarded or root
+
+
+def get_swagger_ui_html_local(
+    *,
+    openapi_url: str,
+    title: str,
+    prefix: str = "",
+) -> HTMLResponse:
     """Вернуть HTML Swagger UI с локальными файлами."""
-    swagger_js_url = "/static/swagger-ui/swagger-ui-bundle.js"
-    swagger_css_url = "/static/swagger-ui/swagger-ui.css"
+    base = prefix.rstrip("/")
+    swagger_js_url = f"{base}/static/swagger-ui/swagger-ui-bundle.js"
+    swagger_css_url = f"{base}/static/swagger-ui/swagger-ui.css"
 
     return get_swagger_ui_html(
-        *args,
-        **kwargs,
+        openapi_url=openapi_url,
+        title=title,
         swagger_js_url=swagger_js_url,
         swagger_css_url=swagger_css_url,
         swagger_favicon_url="",
@@ -40,11 +52,14 @@ async def custom_swagger_ui_html(request: Request) -> Response:
         )
 
     app = request.app
-    openapi_url = app.openapi_url
+    prefix = _public_prefix(request)
+    openapi_path = app.openapi_url or "/api/openapi.json"
+    openapi_url = f"{prefix}{openapi_path}"
 
     return get_swagger_ui_html_local(
         openapi_url=openapi_url,
         title=app.title + " - Swagger UI",
+        prefix=prefix,
     )
 
 

@@ -24,9 +24,11 @@ const queryClient = new QueryClient({
   },
 });
 
+const routerBasename = import.meta.env.BASE_URL.replace(/\/$/, '') || undefined;
+
 function AppRoutes({ username }: { username: string }) {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={routerBasename}>
       <Routes>
         <Route path="/" element={<AppLayout username={username} />}>
           <Route index element={<HomePage />} />
