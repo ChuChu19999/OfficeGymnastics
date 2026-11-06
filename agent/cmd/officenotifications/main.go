@@ -94,6 +94,14 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	var lastSeenAt string
+	doUnregister := func() {
+		if lastSeenAt == "" {
+			return
+		}
+		_ = client.Unregister(username, hostname, lastSeenAt)
+	}
+
 	doRegister := func() {
 		callback, err := callbackBaseURL(cfg)
 		if err != nil {
@@ -110,6 +118,7 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 			fmt.Printf("register error: %v\n", err)
 			return
 		}
+		lastSeenAt = resp.LastSeenAt
 		fmt.Printf("registered: callback=%s pending=%d\n", callback, len(resp.Pending))
 		for _, item := range resp.Pending {
 			if err := deliver(item); err != nil {
@@ -138,7 +147,13 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 		}
 	}
 
-	if !waitJitter(cfg.ReregisterEverySeconds) {
+	// Первый register быстрее: при dpkg старый процесс уже мог снять регистрацию.
+	firstJitter := cfg.ReregisterEverySeconds
+	if firstJitter > 15 {
+		firstJitter = 15
+	}
+	if !waitJitter(firstJitter) {
+		doUnregister()
 		return
 	}
 	doRegister()
@@ -155,13 +170,15 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 	for {
 		select {
 		case <-ctx.Done():
-			_ = client.Unregister(username, hostname)
+			doUnregister()
 			fmt.Println("agent stopped")
 			return
 		case err := <-serverErr:
+			doUnregister()
 			fatalf("webhook server: %v", err)
 		case <-ticker.C:
 			if !waitJitter(periodicJitter) {
+				doUnregister()
 				return
 			}
 			doRegister()

@@ -122,11 +122,16 @@ func (c *Client) Register(req RegisterRequest) (RegisterResponse, error) {
 }
 
 // Unregister снимает регистрацию агента.
-func (c *Client) Unregister(username, hostname string) error {
-	return c.doJSON(http.MethodPost, "/api/v1/agents/unregister", map[string]string{
+// lastSeenAt — из ответа register; сервер не удалит запись, если уже был более новый register.
+func (c *Client) Unregister(username, hostname, lastSeenAt string) error {
+	body := map[string]string{
 		"username": username,
 		"hostname": hostname,
-	}, nil)
+	}
+	if lastSeenAt != "" {
+		body["last_seen_at"] = lastSeenAt
+	}
+	return c.doJSON(http.MethodPost, "/api/v1/agents/unregister", body, nil)
 }
 
 // Ack подтверждает закрытие/снятие доставки (после закрытия окна или дубля).

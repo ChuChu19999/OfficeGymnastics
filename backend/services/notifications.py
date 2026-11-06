@@ -539,6 +539,7 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
         db,
         username=data.username.strip(),
         hostname=data.hostname.strip(),
+        include_deleted=True,
     )
     if existing is None:
         entity = AgentRegistration(
@@ -550,6 +551,8 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
         )
         entity = await repo.create_registration(db, entity)
     else:
+        # После dpkg старый процесс мог успеть soft_delete — оживляем ту же строку.
+        existing.deleted_at = None
         existing.callback_base_url = callback
         existing.kinds = kinds
         existing.last_seen_at = now
@@ -557,7 +560,9 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
         await refresh_entity(db, existing)
         entity = existing
 
-    since = now - timedelta(hours=settings.PENDING_DELIVERY_TTL_HOURS)
+    await ack_expired_open_deliveries(db, now=now)
+    # Pending только за окно «ещё на экране»; старше TTL уже авто-ack.
+    since = now - timedelta(seconds=max(1, int(settings.OPEN_DELIVERY_TTL_SECONDS)))
     pending_rows = await repo.list_pending_deliveries_for_agent(
         db,
         username=entity.username,
@@ -584,14 +589,22 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
 
 
 async def unregister_agent(db: AsyncSession, data: AgentUnregisterRequest) -> None:
-    """Мягко удалить регистрацию агента."""
+    """Мягко удалить регистрацию агента.
+
+    Без last_seen_at не удаляем (старый агент при dpkg/pkill иначе сносит запись до register нового).
+    Если last_seen в БД новее — уже перерегистрировался другой процесс.
+    """
+    if data.last_seen_at is None:
+        return
     existing = await repo.get_registration_by_user_host(
         db,
         username=data.username.strip(),
         hostname=data.hostname.strip(),
     )
     if existing is None:
-        raise NotFoundError("Регистрация агента не найдена")
+        return
+    if existing.last_seen_at > data.last_seen_at:
+        return
     existing.soft_delete()
     await flush_entity(db)
 
@@ -616,6 +629,14 @@ def _agent_is_online(registration: AgentRegistration, now: datetime) -> bool:
     return registration.last_seen_at >= now - timedelta(seconds=grace)
 
 
+async def ack_expired_open_deliveries(db: AsyncSession, *, now: datetime | None = None) -> int:
+    """Закрыть доставки старше OPEN_DELIVERY_TTL_SECONDS (окно само истекло / ack не дошёл)."""
+    current = now if now is not None else now_local()
+    ttl = max(1, int(settings.OPEN_DELIVERY_TTL_SECONDS))
+    cutoff = current - timedelta(seconds=ttl)
+    return await repo.ack_deliveries_created_before(db, cutoff=cutoff, acked_at=current)
+
+
 async def _fan_out_to_registrations(
     db: AsyncSession,
     *,
@@ -628,14 +649,15 @@ async def _fan_out_to_registrations(
     match_agent_kinds: bool = True,
 ) -> tuple[int, int, int]:
     """Создать доставки и пушить webhook. Вернуть (targeted, delivered, pending)."""
+    await ack_expired_open_deliveries(db, now=now)
     registrations = await repo.list_active_registrations(db)
     exclusions = await repo.list_active_exclusions_for_kinds(db, [kind.id])
-    since = now - timedelta(hours=settings.PENDING_DELIVERY_TTL_HOURS)
+    open_since = now - timedelta(seconds=max(1, int(settings.OPEN_DELIVERY_TTL_SECONDS)))
     open_rows = await repo.list_open_deliveries_for_payload(
         db,
         kind_id=kind.id,
         payload_id=payload.id,
-        since=since,
+        since=open_since,
     )
     # Одна запись на агента: берём самую новую незакрытую (уже отсортировано desc).
     open_by_agent: dict[tuple[str, str], NotificationDelivery] = {}

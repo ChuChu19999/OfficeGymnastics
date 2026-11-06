@@ -42,6 +42,8 @@ class Settings(BaseSettings):
 
     # TTL недоставленных уведомлений, отдаваемых при register.
     PENDING_DELIVERY_TTL_HOURS: int = 24
+    # Через сколько секунд незакрытая доставка считается закрытой.
+    OPEN_DELIVERY_TTL_SECONDS: int = 300
     # Таймаут HTTP POST webhook на агент (LAN: 3 с достаточно).
     AGENT_WEBHOOK_TIMEOUT_SECONDS: float = 3.0
     # Сколько webhook слать одновременно при fan-out.

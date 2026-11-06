@@ -1,7 +1,7 @@
 from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
-from sqlalchemy import Select, delete, or_, select
+from sqlalchemy import Select, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
 from models.notification import (
@@ -242,13 +242,20 @@ async def get_registration_by_user_host(
     *,
     username: str,
     hostname: str,
+    include_deleted: bool = False,
 ) -> AgentRegistration | None:
-    """Вернуть активную регистрацию агента по username+hostname."""
+    """Вернуть регистрацию агента по username+hostname (по умолчанию только активную)."""
     query = select(AgentRegistration).where(
         AgentRegistration.username == username,
         AgentRegistration.hostname == hostname,
     )
-    query = filter_not_deleted(query, AgentRegistration.deleted_at)
+    if not include_deleted:
+        query = filter_not_deleted(query, AgentRegistration.deleted_at)
+    else:
+        query = query.order_by(
+            AgentRegistration.deleted_at.asc().nullsfirst(),
+            AgentRegistration.last_seen_at.desc(),
+        )
     return await execute_scalar_one_or_none(db, query)
 
 
@@ -349,4 +356,23 @@ async def list_open_deliveries_for_payload(
 async def delete_deliveries_older_than(db: AsyncSession, *, cutoff: datetime) -> int:
     """Физически удалить доставки старше cutoff. Вернуть число удалённых строк."""
     result = await db.execute(delete(NotificationDelivery).where(NotificationDelivery.created_at < cutoff))
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+async def ack_deliveries_created_before(
+    db: AsyncSession,
+    *,
+    cutoff: datetime,
+    acked_at: datetime,
+) -> int:
+    """Пометить незакрытые доставки старше cutoff как закрытые. Вернуть число строк."""
+    result = await db.execute(
+        update(NotificationDelivery)
+        .where(
+            NotificationDelivery.acked_at.is_(None),
+            NotificationDelivery.deleted_at.is_(None),
+            NotificationDelivery.created_at < cutoff,
+        )
+        .values(acked_at=acked_at)
+    )
     return int(getattr(result, "rowcount", 0) or 0)

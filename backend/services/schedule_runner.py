@@ -14,6 +14,7 @@ async def schedule_loop(stop: asyncio.Event) -> None:
     while not stop.is_set():
         try:
             async with AsyncSessionLocal() as session:
+                await svc.ack_expired_open_deliveries(session)
                 await svc.run_schedule_tick(session)
                 today = svc.now_local().date().isoformat()
                 if last_purge_day != today:

@@ -417,6 +417,13 @@ class AgentRegisterResponse(BaseModel):
 class AgentUnregisterRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=255, description="Логин на ПК.")
     hostname: str = Field(..., min_length=1, max_length=255, description="Имя компьютера.")
+    last_seen_at: datetime | None = Field(
+        default=None,
+        description=(
+            "last_seen_at из ответа register этого процесса. Если в БД значение новее — "
+            "не удалять (уже перерегистрировался другой процесс)."
+        ),
+    )
 
 
 class AgentAckRequest(BaseModel):
