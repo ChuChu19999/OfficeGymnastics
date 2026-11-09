@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"html"
 	"io"
 	"os"
 	"os/exec"
@@ -19,16 +20,16 @@ type Sender struct {
 	ExpireSeconds int
 }
 
-// Show показывает уведомление. onClosed вызывается один раз только при закрытии окна:
-// крестик Fly / автоскрытие по expire — сигнал D-Bus NotificationClosed.
-// Выход процесса notify-send сам по себе закрытием не считается.
-func (s Sender) Show(title, message, imagePath string, onClosed func()) error {
+// Show показывает уведомление. onClosed — только по NotificationClosed / таймауту.
+// Браузер открывается только по ActionInvoked / stdout «default», никогда по закрытию.
+// На Fly в теле также даётся HTML-ссылка на изображение (кликабельна в тосте).
+func (s Sender) Show(title, message, openURL string, onClosed func()) error {
 	done := onceFunc(onClosed)
 	expire := s.ExpireSeconds
 	if expire < 0 {
 		expire = 0
 	}
-	if err := s.notifySend(title, message, imagePath, expire, done); err != nil {
+	if err := s.notifySend(title, message, openURL, expire, done); err != nil {
 		done()
 		return fmt.Errorf("не удалось показать уведомление: %w", err)
 	}
@@ -45,36 +46,23 @@ func onceFunc(fn func()) func() {
 	}
 }
 
-func (s Sender) notifySend(title, message, imagePath string, expireSec int, onClosed func()) error {
+func (s Sender) notifySend(title, message, openURL string, expireSec int, onClosed func()) error {
 	notifySendPath, err := exec.LookPath("notify-send")
 	if err != nil {
 		return err
 	}
-	hasImage := false
-	if imagePath != "" {
-		if _, err := os.Stat(imagePath); err == nil {
-			hasImage = true
-		}
-	}
+	canOpen := strings.TrimSpace(openURL) != ""
 
-	body := message
+	body := buildBody(message, openURL)
 	args := []string{
 		"--app-name=OfficeNotifications",
 		"--urgency=normal",
 		fmt.Sprintf("--expire-time=%d", expireSec*1000),
 		"--print-id",
 	}
-	if hasImage {
-		if body == "" {
-			body = "Нажмите на уведомление, чтобы посмотреть изображение полностью"
-		} else if !strings.Contains(strings.ToLower(body), "открыть изображение") {
-			body = body + "\n\nНажмите «Открыть изображение», чтобы посмотреть полностью"
-		}
-		args = append(args,
-			"--hint=string:image-path:"+imagePath,
-			"--icon="+imagePath,
-			"--action=default=Открыть изображение",
-		)
+	if canOpen {
+		// default — клик по телу; на Fly дополнительно есть HTML-ссылка в body.
+		args = append(args, "--action=default=Открыть изображение")
 	}
 	args = append(args, title, body)
 
@@ -84,8 +72,7 @@ func (s Sender) notifySend(title, message, imagePath string, expireSec int, onCl
 	if err != nil {
 		return err
 	}
-	var stderrBuf strings.Builder
-	cmd.Stderr = &stderrBuf
+	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -96,17 +83,22 @@ func (s Sender) notifySend(title, message, imagePath string, expireSec int, onCl
 		timeout = 24 * time.Hour
 	}
 
+	openOnce := onceFunc(func() {
+		if canOpen {
+			openInBrowser(openURL)
+		}
+	})
+
 	go func() {
 		rest, _ := io.ReadAll(stdout)
 		_ = cmd.Wait()
-		if hasImage && actionInvoked(string(rest)) {
-			openImage(imagePath)
+		if canOpen && actionInvoked(string(rest)) {
+			openOnce()
 		}
 	}()
 
 	if idErr != nil {
 		fmt.Printf("warn: не удалось прочитать id уведомления: %v\n", idErr)
-		// Без id D-Bus не поймать — ack только по запасному таймауту, не по выходу notify-send.
 		go func() {
 			timer := time.NewTimer(timeout)
 			defer timer.Stop()
@@ -116,8 +108,23 @@ func (s Sender) notifySend(title, message, imagePath string, expireSec int, onCl
 		return nil
 	}
 
-	go waitNotificationClosed(id, timeout, onClosed)
+	go watchNotification(id, timeout, onClosed, openOnce)
 	return nil
+}
+
+func buildBody(message, openURL string) string {
+	msg := strings.TrimSpace(message)
+	if strings.TrimSpace(openURL) == "" {
+		return msg
+	}
+	// Fly: body с HTML hyperlink (docs.astralinux.ru, notification center).
+	link := fmt.Sprintf(`<a href="%s">Открыть изображение</a>`, html.EscapeString(openURL))
+	if msg == "" {
+		return link
+	}
+	safeMsg := html.EscapeString(msg)
+	safeMsg = strings.ReplaceAll(safeMsg, "\n", "<br/>")
+	return safeMsg + "<br/><br/>" + link
 }
 
 func readNotificationID(r io.Reader) (uint32, error) {
@@ -139,53 +146,74 @@ func readNotificationID(r io.Reader) (uint32, error) {
 
 func actionInvoked(stdout string) bool {
 	for _, line := range strings.Split(stdout, "\n") {
-		if strings.TrimSpace(line) == "default" {
+		key := strings.TrimSpace(line)
+		if key == "default" || key == "open" {
 			return true
 		}
 	}
 	return false
 }
 
-func openImage(imagePath string) {
-	viewers := []string{"xdg-open", "fly-images", "gwenview", "eog", "feh", "ristretto"}
-	for _, name := range viewers {
+func openInBrowser(rawURL string) {
+	browsers := []string{
+		"yandex-browser",
+		"yandex-browser-stable",
+		"yandex-browser-beta",
+		"yandex-browser-corporate",
+	}
+	for _, name := range browsers {
 		bin, err := exec.LookPath(name)
 		if err != nil {
 			continue
 		}
-		cmd := exec.Command(bin, imagePath)
+		cmd := exec.Command(bin, rawURL)
 		cmd.Env = os.Environ()
 		if err := cmd.Start(); err == nil {
 			return
 		}
 	}
-	fmt.Printf("warn: не удалось открыть изображение %s (нет xdg-open/просмотрщика)\n", imagePath)
+	if bin, err := exec.LookPath("xdg-open"); err == nil {
+		cmd := exec.Command(bin, rawURL)
+		cmd.Env = os.Environ()
+		if err := cmd.Start(); err == nil {
+			return
+		}
+	}
+	fmt.Printf("warn: не удалось открыть URL в браузере: %s\n", rawURL)
 }
 
-func waitNotificationClosed(id uint32, timeout time.Duration, onClosed func()) {
-	defer onClosed()
+// watchNotification слушает D-Bus: ActionInvoked → onAction; NotificationClosed → onClosed.
+// onAction не вызывается при закрытии.
+func watchNotification(id uint32, timeout time.Duration, onClosed, onAction func()) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	defer onClosed()
 
 	if path, err := exec.LookPath("gdbus"); err == nil {
-		if waitGdbus(ctx, path, id) {
+		if watchGdbus(ctx, path, id, onAction) {
 			return
 		}
 	}
 	if path, err := exec.LookPath("dbus-monitor"); err == nil {
-		if waitDbusMonitor(ctx, path, id) {
+		if watchDbusMonitor(ctx, path, id, onAction) {
 			return
 		}
 	}
 	<-ctx.Done()
 }
 
-func waitGdbus(ctx context.Context, gdbusPath string, id uint32) bool {
-	cmd := exec.CommandContext(ctx, gdbusPath, "monitor", "--session", "--dest", "org.freedesktop.Notifications")
+func watchGdbus(ctx context.Context, gdbusPath string, id uint32, onAction func()) bool {
+	// object-path обязателен: иначе на Fly сигналы часто не видны.
+	cmd := exec.CommandContext(ctx, gdbusPath,
+		"monitor", "--session",
+		"--dest", "org.freedesktop.Notifications",
+		"--object-path", "/org/freedesktop/Notifications",
+	)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return false
 	}
+	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
 		return false
 	}
@@ -195,6 +223,7 @@ func waitGdbus(ctx context.Context, gdbusPath string, id uint32) bool {
 	}()
 
 	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		select {
 		case <-ctx.Done():
@@ -202,27 +231,30 @@ func waitGdbus(ctx context.Context, gdbusPath string, id uint32) bool {
 		default:
 		}
 		line := scanner.Text()
-		if !strings.Contains(line, "NotificationClosed") {
+		if !strings.Contains(line, "org.freedesktop.Notifications.") {
 			continue
 		}
-		chunk := line
-		if scanner.Scan() {
-			chunk += " " + scanner.Text()
+		if !containsNotificationID(line, id) {
+			continue
 		}
-		if containsNotificationID(chunk, id) {
+		switch {
+		case strings.Contains(line, "ActionInvoked"):
+			onAction()
+		case strings.Contains(line, "NotificationClosed"):
 			return true
 		}
 	}
 	return false
 }
 
-func waitDbusMonitor(ctx context.Context, dbusMonitorPath string, id uint32) bool {
+func watchDbusMonitor(ctx context.Context, dbusMonitorPath string, id uint32, onAction func()) bool {
 	cmd := exec.CommandContext(ctx, dbusMonitorPath, "--session",
-		"interface='org.freedesktop.Notifications',member='NotificationClosed'")
+		"interface='org.freedesktop.Notifications',path='/org/freedesktop/Notifications'")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return false
 	}
+	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
 		return false
 	}
@@ -232,21 +264,67 @@ func waitDbusMonitor(ctx context.Context, dbusMonitorPath string, id uint32) boo
 	}()
 
 	scanner := bufio.NewScanner(stdout)
-	want := fmt.Sprintf("uint32 %d", id)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	wantID := fmt.Sprintf("uint32 %d", id)
+	var member string
+	var buf []string
+	flush := func() bool {
+		chunk := strings.Join(buf, "\n")
+		buf = buf[:0]
+		if member == "" || !strings.Contains(chunk, wantID) {
+			member = ""
+			return false
+		}
+		switch member {
+		case "ActionInvoked":
+			onAction()
+			member = ""
+			return false
+		case "NotificationClosed":
+			member = ""
+			return true
+		}
+		member = ""
+		return false
+	}
 	for scanner.Scan() {
 		select {
 		case <-ctx.Done():
 			return false
 		default:
 		}
-		if strings.Contains(scanner.Text(), want) {
-			return true
+		line := scanner.Text()
+		if strings.HasPrefix(strings.TrimSpace(line), "signal") {
+			if flush() {
+				return true
+			}
+			member = ""
+			buf = []string{line}
+			if strings.Contains(line, "member=ActionInvoked") {
+				member = "ActionInvoked"
+			} else if strings.Contains(line, "member=NotificationClosed") {
+				member = "NotificationClosed"
+			}
+			continue
+		}
+		if member != "" {
+			buf = append(buf, line)
+			if member == "NotificationClosed" && strings.Contains(line, wantID) {
+				return flush()
+			}
+			if member == "ActionInvoked" && strings.Contains(line, wantID) {
+				_ = flush()
+			}
 		}
 	}
 	return false
 }
 
 func containsNotificationID(text string, id uint32) bool {
-	return strings.Contains(text, fmt.Sprintf("uint32 %d", id)) ||
-		strings.Contains(text, fmt.Sprintf("(%d,", id))
+	idStr := strconv.FormatUint(uint64(id), 10)
+	return strings.Contains(text, "uint32 "+idStr) ||
+		strings.Contains(text, "("+idStr+",") ||
+		strings.Contains(text, " "+idStr+",") ||
+		strings.Contains(text, ","+idStr+")") ||
+		strings.Contains(text, " "+idStr+")")
 }

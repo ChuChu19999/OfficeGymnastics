@@ -16,7 +16,6 @@ import (
 
 	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/api"
 	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/config"
-	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/imagecache"
 	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/notify"
 	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/session"
 	"git.gd-urengpy.gazprom.ru/ORIV/OfficeNotifications/internal/webhook"
@@ -59,12 +58,6 @@ func main() {
 }
 
 func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
-	if err := imagecache.Clear(); err != nil {
-		fmt.Printf("warn: очистка кэша изображений: %v\n", err)
-	} else {
-		fmt.Println("image cache cleared")
-	}
-
 	client := api.New(cfg.APIBaseURL, cfg.AgentToken)
 	username := currentUsername()
 	hostname, _ := os.Hostname()
@@ -204,19 +197,10 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 			sess.HasDisplay, sess.Locked, sess.Detail)
 	}
 
-	imagePath := ""
-	if item.ImageURL != "" {
-		data, contentType, err := client.DownloadImage(item.ImageURL)
-		if err != nil {
-			fmt.Printf("warn: image %s: %v\n", item.PayloadID, err)
-		} else {
-			path, err := imagecache.Ensure(item.ImageChecksum, data, contentType)
-			if err != nil {
-				fmt.Printf("warn: cache %s: %v\n", item.PayloadID, err)
-			} else {
-				imagePath = path
-			}
-		}
+	// Картинку не скачиваем: клик открывает API в браузере (без X-Agent-Token).
+	openURL := ""
+	if item.ImageURL != "" && item.PayloadID != "" {
+		openURL = strings.TrimRight(client.BaseURL, "/") + "/api/v1/payloads/" + item.PayloadID + "/image"
 	}
 	title := item.Title
 	if title == "" {
@@ -231,7 +215,7 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 			fmt.Printf("ack on close %s: %v\n", item.DeliveryID, ackErr)
 		}
 	}
-	if err := sender.Show(title, item.Body, imagePath, onClosed); err != nil {
+	if err := sender.Show(title, item.Body, openURL, onClosed); err != nil {
 		endHold()
 		return false, fmt.Errorf("show %s: %w", item.KindCode, err)
 	}

@@ -20,16 +20,15 @@ type Client struct {
 
 // DeliveryItem — одно уведомление к показу (webhook или pending из register).
 type DeliveryItem struct {
-	KindCode      string `json:"kind_code"`
-	KindName      string `json:"kind_name"`
-	DeliveryID    string `json:"delivery_id"`
-	PayloadID     string `json:"payload_id"`
-	Title         string `json:"title"`
-	Body          string `json:"body"`
-	ImageURL      string `json:"image_url"`
-	ImageChecksum string `json:"image_checksum"`
-	SlotAt        string `json:"slot_at"`
-	Priority      string `json:"priority"`
+	KindCode   string `json:"kind_code"`
+	KindName   string `json:"kind_name"`
+	DeliveryID string `json:"delivery_id"`
+	PayloadID  string `json:"payload_id"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	ImageURL   string `json:"image_url"`
+	SlotAt     string `json:"slot_at"`
+	Priority   string `json:"priority"`
 }
 
 // RegisterRequest — тело POST /api/v1/agents/register.
@@ -142,32 +141,4 @@ func (c *Client) Ack(deliveryIDs []string) error {
 	return c.doJSON(http.MethodPost, "/api/v1/agents/ack", map[string]any{
 		"delivery_ids": deliveryIDs,
 	}, nil)
-}
-
-// DownloadImage скачивает изображение уведомления (относительный или абсолютный URL).
-func (c *Client) DownloadImage(imageURL string) ([]byte, string, error) {
-	url := imageURL
-	if strings.HasPrefix(imageURL, "/") {
-		url = c.BaseURL + imageURL
-	}
-	httpReq, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	if c.Token != "" {
-		httpReq.Header.Set("X-Agent-Token", c.Token)
-	}
-	resp, err := c.HTTP.Do(httpReq)
-	if err != nil {
-		return nil, "", err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, "", err
-	}
-	if resp.StatusCode >= 300 {
-		return nil, "", fmt.Errorf("image HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
-	}
-	return data, resp.Header.Get("Content-Type"), nil
 }
