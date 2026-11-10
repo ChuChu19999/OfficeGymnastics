@@ -1,0 +1,28 @@
+# Backend (Python/FastAPI)
+**/__pycache__
+**/venv
+**/.ruff_cache/
+**/.import_linter_cache/
+**/*.egg-info/
+
+# Frontend (React)
+**/node_modules
+**/dist
+
+# IDE
+**/.idea
+**/.vscode
+
+# Git
+**/.git
+**/.gitignore
+
+# Форматирование и линтинг
+**/.prettierrc
+**/.prettierignore
+
+# .env.example
+**/.env.example
+
+# Markdown
+**/*.md

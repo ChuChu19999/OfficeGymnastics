@@ -1,0 +1,25 @@
+networks:
+  office_notifications_prod_network:
+    name: office_notifications_prod_network
+
+services:
+  backend:
+    container_name: office_notifications_prod_fastapi
+    image: harbor.gd-urengoy.gazprom.ru/office_notifications/office_notifications_prod_fastapi:latest
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1 --root-path /officegym
+    restart: always
+    env_file:
+      - .env
+    networks:
+      - office_notifications_prod_network
+
+  app:
+    container_name: office_notifications_prod_app
+    image: harbor.gd-urengoy.gazprom.ru/office_notifications/office_notifications_prod_app:latest
+    restart: always
+    networks:
+      - office_notifications_prod_network
+    ports:
+      - "0.0.0.0:8077:80"
+    depends_on:
+      - backend
