@@ -6,6 +6,7 @@ from fastapi.responses import HTMLResponse, Response
 from core.auth_decorators import IsAuthenticated
 from core.deps import DbSession, require_agent_token
 from core.responses import build_binary_response
+from core.security import verify_token_header_or_query
 from schemas.notifications import (
     AgentAckRequest,
     AgentAckResponse,
@@ -29,8 +30,6 @@ from schemas.notifications import (
     ScheduleUpdate,
 )
 from services import health as health_svc, notifications as svc
-
-_ = IsAuthenticated  # для # @IsAuthenticated (как в Laborant)
 
 router_v1 = APIRouter(prefix="/v1")
 
@@ -61,7 +60,7 @@ async def health(db: DbSession) -> HealthResponse:
     summary="Список видов уведомлений",
     description="Вернуть все неудалённые виды уведомлений.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def list_kinds(db: DbSession):
     return await svc.list_kinds(db)
 
@@ -76,7 +75,7 @@ async def list_kinds(db: DbSession):
         "и в срочной рассылке. name — название по-русски."
     ),
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def create_kind(body: KindCreate, db: DbSession):
     return await svc.create_kind(db, body)
 
@@ -87,7 +86,7 @@ async def create_kind(body: KindCreate, db: DbSession):
     summary="Обновить вид уведомления",
     description="Поменять название, описание или активность вида.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def update_kind(kind_id: UUID, body: KindUpdate, db: DbSession):
     return await svc.update_kind(db, kind_id, body)
 
@@ -98,7 +97,7 @@ async def update_kind(kind_id: UUID, body: KindUpdate, db: DbSession):
     summary="Удалить вид уведомления",
     description="Физически удаляет вид. Связанные уведомления, расписания и исключения удаляются каскадно.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def delete_kind(kind_id: UUID, db: DbSession) -> None:
     await svc.delete_kind(db, kind_id)
 
@@ -109,7 +108,7 @@ async def delete_kind(kind_id: UUID, db: DbSession) -> None:
     summary="Список уведомлений",
     description="Уведомления, которые показываются сотрудникам. Можно отфильтровать по виду.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def list_payloads(
     db: DbSession,
     kind_id: Annotated[
@@ -126,7 +125,7 @@ async def list_payloads(
     summary="Добавить уведомление",
     description="Заголовок и текст уведомления для вида. Изображение можно добавить отдельным запросом ниже.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def create_payload(body: PayloadCreate, db: DbSession) -> PayloadResponse:
     return await svc.create_payload(db, body)
 
@@ -137,7 +136,7 @@ async def create_payload(body: PayloadCreate, db: DbSession) -> PayloadResponse:
     summary="Прикрепить изображение к уведомлению",
     description="Загрузите файл PNG, JPEG или WebP. Сначала создайте уведомление.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def upload_payload_image(
     payload_id: UUID,
     db: DbSession,
@@ -159,7 +158,7 @@ async def upload_payload_image(
     summary="Открепить изображение от уведомления",
     description="Удаляет привязанный файл изображения. Само уведомление остаётся.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def delete_payload_image(payload_id: UUID, db: DbSession) -> PayloadResponse:
     return await svc.clear_payload_image(db, payload_id)
 
@@ -170,7 +169,7 @@ async def delete_payload_image(payload_id: UUID, db: DbSession) -> PayloadRespon
     summary="Обновить уведомление",
     description="Поменять заголовок, текст уведомления или активность.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def update_payload(payload_id: UUID, body: PayloadUpdate, db: DbSession) -> PayloadResponse:
     return await svc.update_payload(db, payload_id, body)
 
@@ -181,7 +180,7 @@ async def update_payload(payload_id: UUID, body: PayloadUpdate, db: DbSession) -
     summary="Удалить уведомление",
     description="Физически удаляет уведомление и связанный файл изображения, если он был.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def delete_payload(payload_id: UUID, db: DbSession) -> None:
     await svc.delete_payload(db, payload_id)
 
@@ -197,8 +196,8 @@ async def delete_payload(payload_id: UUID, db: DbSession) -> None:
         "(или перейдите по preview_url из ответа GET/POST payloads)."
     ),
     responses={200: {"content": {"text/html": {}}}},
+    dependencies=[Depends(verify_token_header_or_query)],
 )
-# @IsAuthenticated
 async def preview_payload(payload_id: UUID, request: Request, db: DbSession) -> HTMLResponse:
     access_token = request.query_params.get("access_token")
     html = await svc.build_payload_preview_page(db, payload_id, access_token=access_token)
@@ -210,8 +209,8 @@ async def preview_payload(payload_id: UUID, request: Request, db: DbSession) -> 
     summary="Изображение уведомления",
     description="Изображение для превью (подгружается страницей превью).",
     responses={200: {"content": {"image/*": {}, "application/octet-stream": {}}}},
+    dependencies=[Depends(verify_token_header_or_query)],
 )
-# @IsAuthenticated
 async def payload_image(payload_id: UUID, db: DbSession) -> Response:
     content, media_type = await svc.get_payload_image_content(db, payload_id)
     return build_binary_response(content, media_type=media_type)
@@ -223,7 +222,7 @@ async def payload_image(payload_id: UUID, db: DbSession) -> Response:
     summary="Список расписаний",
     description="Когда и как часто показывать конкретные уведомления.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def list_schedules(
     db: DbSession,
     kind_id: Annotated[
@@ -244,7 +243,7 @@ async def list_schedules(
     summary="Добавить расписание",
     description="Задать, в какие часы или с каким интервалом показывать выбранное уведомление.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def create_schedule(body: ScheduleCreate, db: DbSession):
     return await svc.create_schedule(db, body)
 
@@ -255,7 +254,7 @@ async def create_schedule(body: ScheduleCreate, db: DbSession):
     summary="Обновить расписание",
     description="Поменять режим, времена или интервал расписания.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def update_schedule(schedule_id: UUID, body: ScheduleUpdate, db: DbSession):
     return await svc.update_schedule(db, schedule_id, body)
 
@@ -266,7 +265,7 @@ async def update_schedule(schedule_id: UUID, body: ScheduleUpdate, db: DbSession
     summary="Удалить расписание",
     description="Физически удаляет расписание.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def delete_schedule(schedule_id: UUID, db: DbSession) -> None:
     await svc.delete_schedule(db, schedule_id)
 
@@ -277,7 +276,7 @@ async def delete_schedule(schedule_id: UUID, db: DbSession) -> None:
     summary="Список исключений",
     description="Кому уведомления не отправлять.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def list_exclusions(db: DbSession):
     return await svc.list_exclusions(db)
 
@@ -290,7 +289,7 @@ async def list_exclusions(db: DbSession):
         "Не слать уведомления выбранным людям или компьютерам. Пустое поле значит «любой» (любой человек, любой ПК)."
     ),
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def create_exclusion(body: ExclusionCreate, db: DbSession):
     return await svc.create_exclusion(db, body)
 
@@ -301,7 +300,7 @@ async def create_exclusion(body: ExclusionCreate, db: DbSession):
     summary="Обновить исключение",
     description="Поменять условия исключения или активность.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def update_exclusion(exclusion_id: UUID, body: ExclusionUpdate, db: DbSession):
     return await svc.update_exclusion(db, exclusion_id, body)
 
@@ -312,7 +311,7 @@ async def update_exclusion(exclusion_id: UUID, body: ExclusionUpdate, db: DbSess
     summary="Удалить исключение",
     description="Физически удаляет исключение.",
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def delete_exclusion(exclusion_id: UUID, db: DbSession) -> None:
     await svc.delete_exclusion(db, exclusion_id)
 
@@ -326,7 +325,7 @@ async def delete_exclusion(exclusion_id: UUID, db: DbSession) -> None:
         "(например ракетная опасность). Учитываются исключения и список видов у программы на ПК."
     ),
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def create_broadcast(body: BroadcastCreate, db: DbSession) -> BroadcastResponse:
     return await svc.create_broadcast(db, body)
 

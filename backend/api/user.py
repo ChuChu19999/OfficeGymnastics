@@ -5,8 +5,6 @@ from core.deps import CurrentUser
 from schemas.user import UserResponse
 from services.user import build_user_response_from_token
 
-_ = IsAuthenticated  # для # @IsAuthenticated (как в Laborant)
-
 router = APIRouter(tags=["user"])
 
 
@@ -15,8 +13,7 @@ router = APIRouter(tags=["user"])
     response_model=UserResponse,
     summary="Текущий пользователь",
     description=(
-        "Вернуть поля текущего пользователя из JWT Keycloak "
-        "(fullName, preferred_username, email, personnelNumber и др.)."
+        "Вернуть поля текущего пользователя из JWT (fullName, preferred_username, email, personnelNumber и др.)."
     ),
     responses={
         200: {
@@ -37,6 +34,6 @@ router = APIRouter(tags=["user"])
         401: {"description": "Токен отсутствует или невалидный"},
     },
 )
-# @IsAuthenticated
+@IsAuthenticated
 async def get_current_user_info(decoded_token: CurrentUser) -> UserResponse:
     return build_user_response_from_token(decoded_token)
