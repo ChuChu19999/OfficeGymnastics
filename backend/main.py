@@ -10,6 +10,8 @@ from api import api_router
 from core.config import settings
 from core.exception_handlers import business_logic_exception_handler
 from core.exceptions import BusinessLogicError
+from core.frontend_static import setup_frontend_static
+from core.path_prefix import StripPublicPathPrefixMiddleware
 from core.swagger import setup_swagger_ui
 from self_check import assert_all_self_checks
 from services.schedule_runner import schedule_loop
@@ -99,8 +101,12 @@ app.add_middleware(
     allow_methods=settings.CORS_ALLOW_METHODS,
     allow_headers=settings.CORS_ALLOW_HEADERS,
 )
+# Последний add_middleware выполняется первым.
+# Компенсация HAProxy: /officegym(/officegym)/... → /api, /assets, /.
+app.add_middleware(StripPublicPathPrefixMiddleware)
 
 app.add_exception_handler(BusinessLogicError, cast(Any, business_logic_exception_handler))
 app.include_router(api_router)
 
 setup_swagger_ui(app)
+setup_frontend_static(app)

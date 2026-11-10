@@ -17,7 +17,7 @@ except ImportError:
 
 
 def _public_prefix(request: Request) -> str:
-    """Префикс за прокси (/officegym), чтобы статика и openapi не били в корень хоста."""
+    """Префикс за прокси (/officegym) для ссылок Swagger после strip на HAProxy."""
     forwarded = (request.headers.get("x-forwarded-prefix") or "").rstrip("/")
     root = str(request.scope.get("root_path") or "").rstrip("/")
     return forwarded or root

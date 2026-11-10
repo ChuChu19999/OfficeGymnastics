@@ -6,27 +6,17 @@ services:
   backend:
     build:
       context: ..
-      dockerfile: ./docker-prod/backend/Dockerfile
+      dockerfile: ./docker-prod/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL}
+        VITE_BASE_PATH: ${VITE_BASE_PATH}
     container_name: office_notifications_prod_fastapi
     image: harbor.gd-urengoy.gazprom.ru/office_notifications/office_notifications_prod_fastapi:latest
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1 --root-path /officegym
     restart: always
-    networks:
-      - office_notifications_prod_network
-
-  app:
-    build:
-      context: ..
-      dockerfile: ./docker-prod/nginx/Dockerfile
-      args:
-        VITE_API_URL: ${VITE_API_URL}
-        VITE_BASE_PATH: ${VITE_BASE_PATH}
-    container_name: office_notifications_prod_app
-    image: harbor.gd-urengoy.gazprom.ru/office_notifications/office_notifications_prod_app:latest
-    restart: always
-    networks:
-      - office_notifications_prod_network
     ports:
-      - "0.0.0.0:8077:80"
-    depends_on:
-      - backend
+      # Весь /officegym (UI + API) → этот порт. HAProxy: set-path strip /officegym.
+      # Health: http://host:8077/api/v1/health
+      - "0.0.0.0:8077:8000"
+    networks:
+      - office_notifications_prod_network

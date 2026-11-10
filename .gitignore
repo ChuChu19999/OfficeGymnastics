@@ -8,6 +8,7 @@ venv/
 # Frontend
 node_modules/
 dist/
+backend/frontend_dist/
 
 # ENV
 .env
