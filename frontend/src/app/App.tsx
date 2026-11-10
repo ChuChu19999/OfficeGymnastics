@@ -5,7 +5,7 @@ import ruRU from 'antd/locale/ru_RU';
 import { LoadingPage } from '@/pages/LoadingPage';
 import { NotifyProvider } from '@/shared/lib/notify';
 import { AppErrorBoundary } from './AppErrorBoundary';
-import { useAxiosInterceptors, useKeycloak } from './auth';
+import { DevAuthGate, useAuthBootstrap, useAxiosInterceptors } from './auth';
 import { AppLayout } from './layouts';
 import { HelpPage, HomePage, NotFoundPage, NotificationsPage } from './lazyPages';
 import '@/shared/assets';
@@ -48,10 +48,14 @@ function AppRoutes({ username }: { username: string }) {
 }
 
 function AppContent() {
-  const { isLoading, username } = useKeycloak();
+  const { isReady, needsDevLogin, username, markDevTokenReady } = useAuthBootstrap();
   useAxiosInterceptors();
 
-  if (isLoading) {
+  if (needsDevLogin) {
+    return <DevAuthGate onSuccess={markDevTokenReady} />;
+  }
+
+  if (!isReady) {
     return <LoadingPage isLoading />;
   }
 

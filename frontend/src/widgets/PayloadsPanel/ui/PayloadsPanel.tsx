@@ -2,8 +2,8 @@ import { CreatePayloadModal } from '@/features/CreatePayloadModal';
 import { DeletePayloadModal } from '@/features/DeletePayloadModal';
 import { EditPayloadModal } from '@/features/EditPayloadModal';
 import { useSchedules } from '@/entities/Schedule';
-import { API_URL } from '@/shared/config';
-import { KeycloakService } from '@/shared/lib/keycloak';
+import { API_URL, isLocalDev } from '@/shared/config';
+import { tokenStorage } from '@/shared/lib/auth';
 import { Button } from '@/shared/ui/Button';
 import { ConfirmationModal } from '@/shared/ui/ConfirmationModal';
 import { DeleteOutlined, EditOutlined, PlusOutlined, ThunderboltOutlined } from '@/shared/ui/icons';
@@ -14,9 +14,11 @@ import './PayloadsPanel.css';
 
 const openPayloadPreview = (previewUrl: string) => {
   const url = new URL(`${API_URL}${previewUrl}`);
-  const token = KeycloakService.getToken();
-  if (token) {
-    url.searchParams.set('access_token', token);
+  if (isLocalDev) {
+    const token = tokenStorage.get();
+    if (token) {
+      url.searchParams.set('access_token', token);
+    }
   }
   window.open(url.toString(), '_blank', 'noopener,noreferrer');
 };
@@ -92,7 +94,6 @@ const PayloadsPanel = ({ kindId, kindCode, embedded = false }: PayloadsPanelProp
                     {schedule
                       ? ` · ${formatSchedule(schedule.mode, schedule.fixed_times, schedule.interval_minutes)}`
                       : ' · без расписания'}
-                    {item.has_file ? ' · с изображением' : ''}
                     {item.is_active ? '' : ' · выключено'}
                   </span>
                 </div>
@@ -102,7 +103,7 @@ const PayloadsPanel = ({ kindId, kindCode, embedded = false }: PayloadsPanelProp
                     size="small"
                     onClick={() => openPayloadPreview(item.preview_url)}
                   >
-                    Превью
+                    Предпросмотр
                   </Button>
                   <Button
                     type="text"

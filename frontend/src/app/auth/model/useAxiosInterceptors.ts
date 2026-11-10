@@ -1,29 +1,34 @@
 import { useEffect } from 'react';
-import { axiosInstance } from '@/shared/config';
-import { KeycloakService } from '@/shared/lib/keycloak';
-import { notify } from '@/shared/lib/notify';
+import { isLocalDev, axiosInstance } from '@/shared/config';
+import { devLoginBlock, redirectToLogin, tokenStorage } from '@/shared/lib/auth';
 
-const TOKEN_MIN_VALIDITY = 5;
+let isAuthRedirectStarted = false;
+
+const isAxiosUnauthorized = (error: unknown): boolean => {
+  if (typeof error !== 'object' || error === null || !('response' in error)) {
+    return false;
+  }
+  const response = (error as { response?: { status?: number } }).response;
+  return response?.status === 401;
+};
+
+const isGenerateTokenRequest = (error: unknown): boolean => {
+  if (typeof error !== 'object' || error === null || !('config' in error)) {
+    return false;
+  }
+  const url = (error as { config?: { url?: string } }).config?.url ?? '';
+  return url.includes('/api/v1/auth/generate-token/');
+};
 
 export const useAxiosInterceptors = () => {
   useEffect(() => {
     const requestInterceptor = axiosInstance.interceptors.request.use(
-      async config => {
-        try {
-          const token = KeycloakService.getToken();
+      config => {
+        if (isLocalDev) {
+          const token = tokenStorage.get();
           if (token) {
-            try {
-              await KeycloakService.updateToken(TOKEN_MIN_VALIDITY);
-              const updatedToken = KeycloakService.getToken();
-              if (updatedToken) {
-                config.headers.Authorization = `Bearer ${updatedToken}`;
-              }
-            } catch {
-              config.headers.Authorization = `Bearer ${token}`;
-            }
+            config.headers.Authorization = `Bearer ${token}`;
           }
-        } catch {
-          notify.error('Не удалось подготовить авторизацию для запроса.');
         }
         return config;
       },
@@ -34,8 +39,39 @@ export const useAxiosInterceptors = () => {
       }
     );
 
+    const responseInterceptor = axiosInstance.interceptors.response.use(
+      response => response,
+      (error: unknown) => {
+        if (!isAxiosUnauthorized(error)) {
+          return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+        }
+
+        // Ошибка выпуска токена обрабатывается на DevAuthGate, без reload-цикла.
+        if (isGenerateTokenRequest(error)) {
+          return Promise.reject(error instanceof Error ? error : new Error('Unauthorized'));
+        }
+
+        if (isLocalDev) {
+          tokenStorage.clear();
+          if (!isAuthRedirectStarted) {
+            isAuthRedirectStarted = true;
+            devLoginBlock.block();
+            window.location.assign('/');
+          }
+          return Promise.reject(error instanceof Error ? error : new Error('Unauthorized'));
+        }
+
+        if (!isAuthRedirectStarted) {
+          isAuthRedirectStarted = true;
+          redirectToLogin();
+        }
+        return Promise.reject(error instanceof Error ? error : new Error('Unauthorized'));
+      }
+    );
+
     return () => {
       axiosInstance.interceptors.request.eject(requestInterceptor);
+      axiosInstance.interceptors.response.eject(responseInterceptor);
     };
   }, []);
 };

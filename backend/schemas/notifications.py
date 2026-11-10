@@ -151,7 +151,7 @@ class PayloadResponse(BaseModel):
     has_file: bool = Field(default=False, description="Есть ли изображение у этого уведомления.")
     is_active: bool = Field(description="Активно ли уведомление.")
     preview_url: str = Field(
-        description="Ссылка на превью в браузере. Откройте в новой вкладке, чтобы увидеть, как выглядит уведомление.",
+        description="Ссылка на предпросмотр в браузере. Откройте в новой вкладке, чтобы увидеть, как выглядит уведомление.",
     )
     created_at: datetime = Field(description="Когда создали.")
     updated_at: datetime = Field(description="Когда меняли последний раз.")

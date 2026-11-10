@@ -1,6 +1,6 @@
 from __future__ import annotations
 import time
-from fastapi import HTTPException, Security, status
+from fastapi import HTTPException, Request, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 import requests
@@ -13,6 +13,15 @@ security_optional = HTTPBearer(auto_error=False)
 _PUBLIC_KEY_CACHE_TTL = 3600
 _public_key_cache: str | None = None
 _public_key_cache_expires_at: float | None = None
+
+
+def _unauthorized_exception(detail: str = "Not authenticated") -> HTTPException:
+    """Собрать HTTP 401 с заголовком WWW-Authenticate."""
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 async def get_public_key() -> str:
@@ -63,48 +72,94 @@ async def get_public_key() -> str:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Request failed") from e
 
 
-async def verify_token(
-    credentials: HTTPAuthorizationCredentials | None = Security(security_optional),
-) -> dict:
-    """Проверить и расшифровать JWT из заголовка Authorization."""
-    mock_token = {
-        "hashSnils": "e1cee128188b77f382eec32ca80494e6",
-        "fullName": "Тестовый Пользователь",
-    }
+def _decode_self_signed_token(token: str) -> dict | None:
+    """Проверить самописный HS256 JWT (DEV)."""
+    if not settings.DEBUG:
+        return None
+    if not settings.JWT_SELF_SIGNED_SECRET or not settings.JWT_SELF_SIGNED_ISSUER:
+        return None
+    try:
+        return jwt.decode(
+            token,
+            settings.JWT_SELF_SIGNED_SECRET,
+            algorithms=["HS256"],
+            issuer=settings.JWT_SELF_SIGNED_ISSUER,
+            options={"verify_aud": False},
+        )
+    except jwt.InvalidTokenError:
+        return None
 
-    if not credentials or not credentials.credentials:
-        logger.warning("Authorization header is missing, using mock data")
-        return mock_token
 
-    token = credentials.credentials
-
+async def _decode_keycloak_token(token: str) -> dict | None:
+    """Проверить JWT Keycloak (PROD)."""
     try:
         public_key = await get_public_key()
-        decoded_token = jwt.decode(
+        return jwt.decode(
             token,
             public_key,
             algorithms=["RS256"],
             options={"verify_signature": False, "verify_exp": False},
         )
+    except (jwt.InvalidTokenError, HTTPException, AttributeError, KeyError, TypeError, ValueError):
+        return None
 
-        decoded_token["hashSnils"] = mock_token["hashSnils"]
 
-        if not decoded_token.get("fullName"):
-            decoded_token["fullName"] = mock_token["fullName"]
-
-        username = decoded_token.get("preferred_username")
-        if not username:
-            logger.warning("Username is missing in the token, using mock data")
-            return mock_token
-
-        return decoded_token
-
+async def decode_access_token(token: str) -> dict:
+    """Расшифровать access token."""
+    try:
+        header = jwt.get_unverified_header(token)
+        alg = header.get("alg")
     except jwt.InvalidTokenError as e:
-        logger.warning("Invalid token: {}, using mock data", e)
-        return mock_token
-    except (AttributeError, KeyError, TypeError, ValueError) as e:
-        logger.warning("Error decoding token: {}, using mock data", e)
-        return mock_token
+        logger.warning("Invalid token header: {}", e)
+        raise _unauthorized_exception("Invalid token") from e
+
+    decoded_token: dict | None = None
+    if alg == "HS256":
+        decoded_token = _decode_self_signed_token(token)
+    elif alg == "RS256":
+        decoded_token = await _decode_keycloak_token(token)
+    else:
+        decoded_token = _decode_self_signed_token(token)
+        if decoded_token is None:
+            decoded_token = await _decode_keycloak_token(token)
+
+    if decoded_token is None:
+        logger.warning("Token validation failed for alg={}", alg)
+        raise _unauthorized_exception("Invalid token")
+
+    username = decoded_token.get("preferred_username")
+    if not username:
+        logger.warning("Username is missing in the token")
+        raise _unauthorized_exception("Username is missing in the token")
+
+    return decoded_token
+
+
+async def verify_token(
+    credentials: HTTPAuthorizationCredentials | None = Security(security_optional),
+) -> dict:
+    """Проверить JWT из Authorization."""
+    if not credentials or not credentials.credentials:
+        logger.warning("Authorization header is missing")
+        raise _unauthorized_exception("Authorization header is missing")
+    return await decode_access_token(credentials.credentials)
+
+
+async def verify_token_header_or_query(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Security(security_optional),
+) -> dict:
+    """Проверить JWT из Authorization или из query access_token."""
+    if credentials and credentials.credentials:
+        return await decode_access_token(credentials.credentials)
+
+    if settings.DEBUG:
+        query_token = request.query_params.get("access_token")
+        if query_token:
+            return await decode_access_token(query_token)
+
+    logger.warning("Authorization header is missing")
+    raise _unauthorized_exception("Authorization header is missing")
 
 
 async def get_current_user(decoded_token: dict = Security(verify_token)) -> dict:

@@ -37,6 +37,9 @@ class Settings(BaseSettings):
 
     KEYCLOAK_PUBLIC_KEY_URL: str = ""
 
+    JWT_SELF_SIGNED_SECRET: str = ""
+    JWT_SELF_SIGNED_ISSUER: str = ""
+
     AGENT_SHARED_TOKEN: str = ""
     APP_TIMEZONE: str = "Asia/Yekaterinburg"
 

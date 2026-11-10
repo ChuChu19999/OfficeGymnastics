@@ -12,7 +12,7 @@ interface PayloadImageFieldProps {
   onDetachExisting?: () => void;
 }
 
-/** Поле изображения уведомления: превью текущего, открепление и загрузка нового. */
+/** Поле изображения уведомления: предпросмотр текущего, открепление и загрузка нового. */
 const PayloadImageField = ({
   file,
   onFileChange,

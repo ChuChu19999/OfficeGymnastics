@@ -188,7 +188,7 @@ async def delete_payload(payload_id: UUID, db: DbSession) -> None:
 @preview_router.get(
     "/payloads/{payload_id}/preview",
     response_class=HTMLResponse,
-    summary="Превью уведомления",
+    summary="Предпросмотр уведомления",
     description=(
         "Показывает макет всплывающего окна: заголовок, текст уведомления и изображение. "
         "В Swagger: укажите id уведомления → Try it out → Execute. "
@@ -207,7 +207,7 @@ async def preview_payload(payload_id: UUID, request: Request, db: DbSession) -> 
 @payloads_router.get(
     "/payloads/{payload_id}/image",
     summary="Изображение уведомления",
-    description="Изображение для превью (подгружается страницей превью).",
+    description="Изображение для предпросмотр (подгружается страницей предпросмотр).",
     responses={200: {"content": {"image/*": {}, "application/octet-stream": {}}}},
     dependencies=[Depends(verify_token_header_or_query)],
 )

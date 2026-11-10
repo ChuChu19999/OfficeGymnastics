@@ -246,9 +246,8 @@ async def build_payload_preview_page(
     *,
     access_token: str | None = None,
 ) -> str:
-    """Собрать HTML-страницу превью уведомления."""
+    """Собрать HTML-страницу предпросмотр уведомления."""
     payload = await require_payload_by_id(db, payload_id)
-    kind = await require_kind_by_id(db, payload.kind_id)
     image_url = None
     if payload.file_id is not None:
         image_url = f"/api/v1/payloads/{payload.id}/image"
@@ -257,8 +256,6 @@ async def build_payload_preview_page(
     return build_payload_preview_html(
         title=payload.title,
         body=payload.body,
-        kind_name=kind.name,
-        kind_code=kind.code,
         image_url=image_url,
     )
 

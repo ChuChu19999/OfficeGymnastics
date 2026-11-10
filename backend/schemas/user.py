@@ -3,7 +3,7 @@ from pydantic import BaseModel, ConfigDict
 
 
 class UserResponse(BaseModel):
-    """Данные текущего пользователя из JWT Keycloak."""
+    """Данные текущего пользователя из JWT."""
 
     model_config = ConfigDict(from_attributes=True)
 

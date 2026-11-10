@@ -1,3 +1,4 @@
+from schemas.auth import TokenGenerationRequest, TokenGenerationResponse
 from schemas.notifications import (
     AgentAckRequest,
     AgentAckResponse,
@@ -45,5 +46,7 @@ __all__ = [
     "ScheduleCreate",
     "ScheduleResponse",
     "ScheduleUpdate",
+    "TokenGenerationRequest",
+    "TokenGenerationResponse",
     "UserResponse",
 ]
