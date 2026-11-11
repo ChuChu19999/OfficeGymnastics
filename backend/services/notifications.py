@@ -558,8 +558,10 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
         entity = existing
 
     await ack_expired_open_deliveries(db, now=now)
-    # Pending только за окно «ещё на экране»; старше TTL уже авто-ack.
-    since = now - timedelta(seconds=max(1, int(settings.OPEN_DELIVERY_TTL_SECONDS)))
+    # Pending за PENDING_DELIVERY_TTL_HOURS — иначе при reregister=5 мин и авто-ack=5 мин
+    # агент без webhook почти никогда ничего не заберёт.
+    pending_hours = max(1, int(settings.PENDING_DELIVERY_TTL_HOURS))
+    since = now - timedelta(hours=pending_hours)
     pending_rows = await repo.list_pending_deliveries_for_agent(
         db,
         username=entity.username,
@@ -627,10 +629,10 @@ def _agent_is_online(registration: AgentRegistration, now: datetime) -> bool:
 
 
 async def ack_expired_open_deliveries(db: AsyncSession, *, now: datetime | None = None) -> int:
-    """Закрыть доставки старше OPEN_DELIVERY_TTL_SECONDS (окно само истекло / ack не дошёл)."""
+    """Закрыть доставки старше PENDING_DELIVERY_TTL_HOURS (агент так и не забрал/не ack)."""
     current = now if now is not None else now_local()
-    ttl = max(1, int(settings.OPEN_DELIVERY_TTL_SECONDS))
-    cutoff = current - timedelta(seconds=ttl)
+    hours = max(1, int(settings.PENDING_DELIVERY_TTL_HOURS))
+    cutoff = current - timedelta(hours=hours)
     return await repo.ack_deliveries_created_before(db, cutoff=cutoff, acked_at=current)
 
 

@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse, Response
 from core.auth_decorators import IsAuthenticated
 from core.deps import DbSession, require_agent_token
 from core.responses import build_binary_response
-from core.security import verify_token_header_or_query
+from core.security import verify_token_or_login_redirect
 from schemas.notifications import (
     AgentAckRequest,
     AgentAckResponse,
@@ -196,7 +196,7 @@ async def delete_payload(payload_id: UUID, db: DbSession) -> None:
         "(или перейдите по preview_url из ответа GET/POST payloads)."
     ),
     responses={200: {"content": {"text/html": {}}}},
-    dependencies=[Depends(verify_token_header_or_query)],
+    dependencies=[Depends(verify_token_or_login_redirect)],
 )
 async def preview_payload(payload_id: UUID, request: Request, db: DbSession) -> HTMLResponse:
     access_token = request.query_params.get("access_token")
@@ -207,9 +207,15 @@ async def preview_payload(payload_id: UUID, request: Request, db: DbSession) -> 
 @payloads_router.get(
     "/payloads/{payload_id}/image",
     summary="Изображение уведомления",
-    description="Изображение для предпросмотр (подгружается страницей предпросмотр).",
-    responses={200: {"content": {"image/*": {}, "application/octet-stream": {}}}},
-    dependencies=[Depends(verify_token_header_or_query)],
+    description=(
+        "Изображение для предпросмотра и ссылки из desktop-уведомления. "
+        "Без BFF-сессии браузер уходит на OIDC login и возвращается сюда."
+    ),
+    responses={
+        200: {"content": {"image/*": {}, "application/octet-stream": {}}},
+        302: {"description": "Редирект на /api/v1/auth/login"},
+    },
+    dependencies=[Depends(verify_token_or_login_redirect)],
 )
 async def payload_image(payload_id: UUID, db: DbSession) -> Response:
     content, media_type = await svc.get_payload_image_content(db, payload_id)

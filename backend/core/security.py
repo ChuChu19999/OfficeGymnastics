@@ -1,5 +1,6 @@
 from __future__ import annotations
 import time
+from urllib.parse import quote
 from fastapi import HTTPException, Request, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
@@ -9,6 +10,7 @@ from core.bff_session import resolve_session_user
 from core.config import settings
 from core.current_user import set_current_user
 from core.logger import logger
+from core.path_prefix import PUBLIC_PATH_PREFIX
 
 security_optional = HTTPBearer(auto_error=False)
 _PUBLIC_KEY_CACHE_TTL = 3600
@@ -179,6 +181,54 @@ async def verify_token_header_or_query(
 
     logger.warning("BFF session and Authorization header are missing")
     raise _unauthorized_exception("Not authenticated")
+
+
+def _public_return_to(request: Request) -> str:
+    """Собрать return_to с публичным префиксом (после strip path в middleware)."""
+    prefix = PUBLIC_PATH_PREFIX.rstrip("/") or ""
+    path = request.url.path or "/"
+    if prefix and not path.startswith(f"{prefix}/") and path != prefix:
+        path = f"{prefix}{path}"
+    query = request.url.query
+    if query:
+        return f"{path}?{query}"
+    return path
+
+
+def _login_redirect_exception(request: Request) -> HTTPException:
+    """Собрать 302 на BFF login с return_to на текущий URL."""
+    return_to = quote(_public_return_to(request), safe="")
+    prefix = PUBLIC_PATH_PREFIX.rstrip("/") or ""
+    location = f"{prefix}/api/v1/auth/login?return_to={return_to}"
+    return HTTPException(
+        status_code=status.HTTP_302_FOUND,
+        detail="Redirect to login",
+        headers={"Location": location},
+    )
+
+
+async def verify_token_or_login_redirect(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Security(security_optional),
+) -> dict:
+    """Для браузерных GET (картинка/preview): сессия или редирект на OIDC login.
+
+    Иначе пользователь по ссылке из уведомления видит JSON Not authenticated.
+    """
+    session_user = await resolve_session_user(request)
+    if session_user is not None:
+        return session_user
+
+    if credentials and credentials.credentials:
+        return await decode_access_token(credentials.credentials)
+
+    if settings.DEBUG:
+        query_token = request.query_params.get("access_token")
+        if query_token:
+            return await decode_access_token(query_token)
+
+    logger.info("Нет BFF-сессии для браузерного ресурса — редирект на login")
+    raise _login_redirect_exception(request)
 
 
 async def get_current_user(decoded_token: dict = Security(verify_token)) -> dict:
