@@ -38,3 +38,9 @@ class TokenGenerationResponse(BaseModel):
     """Ответ с самописным access_token."""
 
     access_token: str
+
+
+class DevLoginResponse(BaseModel):
+    """Ответ DEV BFF-логина."""
+
+    ok: bool = True

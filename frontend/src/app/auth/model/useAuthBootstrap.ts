@@ -1,44 +1,73 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isLocalDev } from '@/shared/config';
-import { tokenStorage } from '@/shared/lib/auth';
+import { clearLoginRedirectGuard, redirectToLogin } from '@/shared/lib/auth';
 import { authApi } from '../api/auth';
 import { authKeys } from '../api/authKeys';
+import { setupAuthInterceptors } from './setupAuthInterceptors';
+
+setupAuthInterceptors();
 
 interface UseAuthBootstrapReturn {
   isReady: boolean;
   needsDevLogin: boolean;
   username: string;
-  markDevTokenReady: () => void;
+  markDevLoginDone: () => void;
 }
 
-/** Готовность auth: PROD (app.gdu.ru) — cookie-сессия; DEV — самописный токен. */
-export const useAuthBootstrap = (): UseAuthBootstrapReturn => {
-  const [devTokenPresent, setDevTokenPresent] = useState(() =>
-    isLocalDev ? Boolean(tokenStorage.get()) : true
-  );
+const isUnauthorized = (error: unknown): boolean => {
+  if (typeof error !== 'object' || error === null || !('response' in error)) {
+    return false;
+  }
+  const response = (error as { response?: { status?: number } }).response;
+  return response?.status === 401;
+};
 
-  const needsDevLogin = isLocalDev && !devTokenPresent;
-  const canFetchUser = !needsDevLogin;
+/** Готовность auth: везде BFF cookie-сессия; в DEV без сессии — DevAuthGate. */
+export const useAuthBootstrap = (): UseAuthBootstrapReturn => {
+  const [devLoginRequired, setDevLoginRequired] = useState(false);
+  const [prodRedirectStarted, setProdRedirectStarted] = useState(false);
 
   const userQuery = useQuery({
     queryKey: authKeys.me(),
     queryFn: () => authApi.getMe(),
-    enabled: canFetchUser,
+    enabled: !devLoginRequired && !prodRedirectStarted,
     staleTime: 60 * 1000,
     retry: false,
+    refetchOnWindowFocus: false,
   });
 
-  const markDevTokenReady = () => {
-    setDevTokenPresent(Boolean(tokenStorage.get()));
+  useEffect(() => {
+    if (userQuery.isSuccess) {
+      clearLoginRedirectGuard();
+      return;
+    }
+    if (!userQuery.isError || !isUnauthorized(userQuery.error)) {
+      return;
+    }
+    if (isLocalDev) {
+      setDevLoginRequired(true);
+      return;
+    }
+    setProdRedirectStarted(true);
+    redirectToLogin();
+  }, [userQuery.isSuccess, userQuery.isError, userQuery.error]);
+
+  const markDevLoginDone = () => {
+    setDevLoginRequired(false);
+    void userQuery.refetch();
   };
 
-  const isReady = needsDevLogin || (!userQuery.isLoading && !userQuery.isFetching);
+  const waitingProdRedirect =
+    prodRedirectStarted || (!isLocalDev && userQuery.isError && isUnauthorized(userQuery.error));
+
+  const isReady =
+    !waitingProdRedirect && (devLoginRequired || (!userQuery.isLoading && !userQuery.isFetching));
 
   return {
     isReady,
-    needsDevLogin,
+    needsDevLogin: devLoginRequired,
     username: userQuery.data?.full_name ?? '',
-    markDevTokenReady,
+    markDevLoginDone,
   };
 };

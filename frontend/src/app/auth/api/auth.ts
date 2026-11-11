@@ -11,8 +11,8 @@ export interface TokenGenerationRequest {
   expires_in_seconds?: number;
 }
 
-export interface TokenGenerationResponse {
-  access_token: string;
+export interface DevLoginResponse {
+  ok: boolean;
 }
 
 export interface CurrentUserInfo {
@@ -23,11 +23,8 @@ export interface CurrentUserInfo {
 }
 
 export const authApi = {
-  generateToken: async (body: TokenGenerationRequest): Promise<TokenGenerationResponse> => {
-    const response = await axiosInstance.post<TokenGenerationResponse>(
-      '/api/v1/auth/generate-token/',
-      body
-    );
+  devLogin: async (body: TokenGenerationRequest): Promise<DevLoginResponse> => {
+    const response = await axiosInstance.post<DevLoginResponse>('/api/v1/auth/dev-login', body);
     return response.data;
   },
   getMe: async (): Promise<CurrentUserInfo> => {

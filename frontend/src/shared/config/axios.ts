@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { toDisplayString } from '../lib/formatting';
-import { API_URL, isLocalDev } from './process';
+import { API_URL } from './process';
 
 const paramsSerializer = (params: Record<string, unknown>) => {
   const searchParams = new URLSearchParams();
@@ -17,15 +17,9 @@ const paramsSerializer = (params: Record<string, unknown>) => {
   return searchParams.toString();
 };
 
-const prodApiClient = axios.create({
+/** Единый клиент: BFF cookie-сессия (DEV и PROD). */
+export const axiosInstance = axios.create({
   baseURL: API_URL,
   withCredentials: true,
   paramsSerializer,
 });
-
-const devApiClient = axios.create({
-  baseURL: API_URL,
-  paramsSerializer,
-});
-
-export const axiosInstance = isLocalDev ? devApiClient : prodApiClient;

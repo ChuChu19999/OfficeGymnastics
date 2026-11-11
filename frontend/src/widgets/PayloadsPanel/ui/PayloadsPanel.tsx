@@ -2,8 +2,7 @@ import { CreatePayloadModal } from '@/features/CreatePayloadModal';
 import { DeletePayloadModal } from '@/features/DeletePayloadModal';
 import { EditPayloadModal } from '@/features/EditPayloadModal';
 import { useSchedules } from '@/entities/Schedule';
-import { API_URL, isLocalDev } from '@/shared/config';
-import { tokenStorage } from '@/shared/lib/auth';
+import { API_URL } from '@/shared/config';
 import { Button } from '@/shared/ui/Button';
 import { ConfirmationModal } from '@/shared/ui/ConfirmationModal';
 import { DeleteOutlined, EditOutlined, PlusOutlined, ThunderboltOutlined } from '@/shared/ui/icons';
@@ -14,12 +13,6 @@ import './PayloadsPanel.css';
 
 const openPayloadPreview = (previewUrl: string) => {
   const url = new URL(`${API_URL}${previewUrl}`);
-  if (isLocalDev) {
-    const token = tokenStorage.get();
-    if (token) {
-      url.searchParams.set('access_token', token);
-    }
-  }
   window.open(url.toString(), '_blank', 'noopener,noreferrer');
 };
 

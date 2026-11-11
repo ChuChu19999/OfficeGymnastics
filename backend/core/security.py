@@ -5,6 +5,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 import requests
 from starlette.concurrency import run_in_threadpool
+from core.bff_session import resolve_session_user
 from core.config import settings
 from core.current_user import set_current_user
 from core.logger import logger
@@ -91,15 +92,23 @@ def _decode_self_signed_token(token: str) -> dict | None:
 
 
 async def _decode_keycloak_token(token: str) -> dict | None:
-    """Проверить JWT Keycloak (PROD)."""
+    """Проверить JWT Keycloak (PROD), включая exp."""
     try:
         public_key = await get_public_key()
+        pem = (
+            public_key
+            if "BEGIN PUBLIC KEY" in public_key
+            else f"-----BEGIN PUBLIC KEY-----\n{public_key}\n-----END PUBLIC KEY-----"
+        )
         return jwt.decode(
             token,
-            public_key,
+            pem,
             algorithms=["RS256"],
-            options={"verify_signature": False, "verify_exp": False},
+            options={"verify_aud": False, "verify_exp": True},
         )
+    except jwt.ExpiredSignatureError:
+        logger.warning("Keycloak access_token истек")
+        return None
     except (jwt.InvalidTokenError, HTTPException, AttributeError, KeyError, TypeError, ValueError):
         return None
 
@@ -136,20 +145,30 @@ async def decode_access_token(token: str) -> dict:
 
 
 async def verify_token(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Security(security_optional),
 ) -> dict:
-    """Проверить JWT из Authorization."""
-    if not credentials or not credentials.credentials:
-        logger.warning("Authorization header is missing")
-        raise _unauthorized_exception("Authorization header is missing")
-    return await decode_access_token(credentials.credentials)
+    """Проверить BFF-сессию (с refresh) или JWT из Authorization."""
+    session_user = await resolve_session_user(request)
+    if session_user is not None:
+        return session_user
+
+    if credentials and credentials.credentials:
+        return await decode_access_token(credentials.credentials)
+
+    logger.warning("BFF session and Authorization header are missing")
+    raise _unauthorized_exception("Not authenticated")
 
 
 async def verify_token_header_or_query(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Security(security_optional),
 ) -> dict:
-    """Проверить JWT из Authorization или из query access_token."""
+    """Проверить BFF-сессию, Authorization или (DEBUG) query access_token."""
+    session_user = await resolve_session_user(request)
+    if session_user is not None:
+        return session_user
+
     if credentials and credentials.credentials:
         return await decode_access_token(credentials.credentials)
 
@@ -158,12 +177,12 @@ async def verify_token_header_or_query(
         if query_token:
             return await decode_access_token(query_token)
 
-    logger.warning("Authorization header is missing")
-    raise _unauthorized_exception("Authorization header is missing")
+    logger.warning("BFF session and Authorization header are missing")
+    raise _unauthorized_exception("Not authenticated")
 
 
 async def get_current_user(decoded_token: dict = Security(verify_token)) -> dict:
-    """Вернуть данные текущего пользователя из токена."""
+    """Вернуть данные текущего пользователя из сессии или токена."""
     full_name = decoded_token.get("fullName") or ""
     hsnils = decoded_token.get("hashSnils") or ""
     if full_name and hsnils:

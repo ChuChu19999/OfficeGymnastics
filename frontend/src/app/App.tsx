@@ -48,11 +48,11 @@ function AppRoutes({ username }: { username: string }) {
 }
 
 function AppContent() {
-  const { isReady, needsDevLogin, username, markDevTokenReady } = useAuthBootstrap();
+  const { isReady, needsDevLogin, username, markDevLoginDone } = useAuthBootstrap();
   useAxiosInterceptors();
 
   if (needsDevLogin) {
-    return <DevAuthGate onSuccess={markDevTokenReady} />;
+    return <DevAuthGate onSuccess={markDevLoginDone} />;
   }
 
   if (!isReady) {

@@ -6,6 +6,7 @@ from typing import Any, cast
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
+from starlette.middleware.sessions import SessionMiddleware
 from api import api_router
 from core.config import settings
 from core.exception_handlers import business_logic_exception_handler
@@ -94,12 +95,23 @@ def custom_openapi() -> dict[str, Any]:
 
 app.openapi = custom_openapi
 
+if not settings.SESSION_SECRET.strip():
+    raise RuntimeError("SESSION_SECRET обязателен для BFF cookie-сессии")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ALLOWED_ORIGINS,
     allow_credentials=settings.CORS_ALLOW_CREDENTIALS,
     allow_methods=settings.CORS_ALLOW_METHODS,
     allow_headers=settings.CORS_ALLOW_HEADERS,
+)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=settings.SESSION_SECRET,
+    session_cookie=settings.SESSION_COOKIE_NAME,
+    max_age=settings.SESSION_MAX_AGE_SECONDS,
+    same_site="lax",
+    https_only=not settings.DEBUG,
 )
 # Последний add_middleware выполняется первым.
 # Компенсация HAProxy: /officegym(/officegym)/... → /api, /assets, /.

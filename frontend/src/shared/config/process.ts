@@ -1,4 +1,7 @@
 export const API_URL = import.meta.env.VITE_API_URL;
 
-/** Локальная разработка с самописным Bearer (без session cookie). */
-export const isLocalDev = import.meta.env.VITE_DEV === '3';
+/**
+ * Только Vite dev-server (import.meta.env.DEV).
+ * VITE_DEV в .env нельзя использовать: файл попадает в Docker и зашивает DEV в прод.
+ */
+export const isLocalDev = import.meta.env.DEV === true;

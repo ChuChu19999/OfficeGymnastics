@@ -20,9 +20,12 @@ ARG VITE_API_URL=https://app.gdu.ru/officegym
 ARG VITE_BASE_PATH=/officegym/
 
 ENV VITE_API_URL=$VITE_API_URL \
-    VITE_BASE_PATH=$VITE_BASE_PATH
+    VITE_BASE_PATH=$VITE_BASE_PATH \
+    VITE_DEV=
 
-RUN npm run build
+RUN rm -f .env .env.local .env.development.local .env.production.local \
+    && npm run build
+
 
 ###########
 # BUILDER #
