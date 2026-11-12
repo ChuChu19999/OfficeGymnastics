@@ -79,7 +79,7 @@ const ExclusionUsernameField = ({ disabled = false }: ExclusionUsernameFieldProp
 
       {value ? (
         <p className="exclusion-username-field-hint">
-          Учётка: {value.username || '—'} · ПК: {value.hostname || '—'}
+          Учётная запись: {value.username || '—'} · ПК: {value.hostname || '—'}
         </p>
       ) : (
         <p className="exclusion-username-field-hint">
