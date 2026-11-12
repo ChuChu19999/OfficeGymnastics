@@ -44,7 +44,7 @@ func main() {
 
 	if *once {
 		closed := make(chan struct{})
-		if err := sender.Show("Office Notifications", "Тестовое уведомление агента", "", func() {
+		if err := sender.Show("Office Notifications", "Тестовое уведомление агента", "", false, func() {
 			close(closed)
 		}); err != nil {
 			fatalf("уведомление: %v", err)
@@ -215,7 +215,7 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 			fmt.Printf("ack on close %s: %v\n", item.DeliveryID, ackErr)
 		}
 	}
-	if err := sender.Show(title, item.Body, openURL, onClosed); err != nil {
+	if err := sender.Show(title, item.Body, openURL, urgent, onClosed); err != nil {
 		endHold()
 		return false, fmt.Errorf("show %s: %w", item.KindCode, err)
 	}

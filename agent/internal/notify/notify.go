@@ -23,13 +23,14 @@ type Sender struct {
 // Show показывает уведомление. onClosed — только по NotificationClosed / таймауту.
 // Браузер открывается только по ActionInvoked / stdout «default», никогда по закрытию.
 // openURL — ссылка «Подробности» в теле и действие default (без превью-файла).
-func (s Sender) Show(title, message, openURL string, onClosed func()) error {
+// urgent=true — красный треугольник и urgency=critical; иначе синий треугольник и normal.
+func (s Sender) Show(title, message, openURL string, urgent bool, onClosed func()) error {
 	done := onceFunc(onClosed)
 	expire := s.ExpireSeconds
 	if expire < 0 {
 		expire = 0
 	}
-	if err := s.notifySend(title, message, openURL, expire, done); err != nil {
+	if err := s.notifySend(title, message, openURL, urgent, expire, done); err != nil {
 		done()
 		return fmt.Errorf("не удалось показать уведомление: %w", err)
 	}
@@ -46,19 +47,26 @@ func onceFunc(fn func()) func() {
 	}
 }
 
-func (s Sender) notifySend(title, message, openURL string, expireSec int, onClosed func()) error {
+func (s Sender) notifySend(title, message, openURL string, urgent bool, expireSec int, onClosed func()) error {
 	notifySendPath, err := exec.LookPath("notify-send")
 	if err != nil {
 		return err
 	}
 	canOpen := strings.TrimSpace(openURL) != ""
 
+	urgency := "normal"
+	if urgent {
+		urgency = "critical"
+	}
 	body := buildBody(message, openURL)
 	args := []string{
 		"--app-name=OfficeNotifications",
-		"--urgency=normal",
+		"--urgency=" + urgency,
 		fmt.Sprintf("--expire-time=%d", expireSec*1000),
 		"--print-id",
+	}
+	if icon := iconForPriority(urgent); icon != "" {
+		args = append(args, "--icon="+icon)
 	}
 	if canOpen {
 		args = append(args, "--action=default=Подробности")
