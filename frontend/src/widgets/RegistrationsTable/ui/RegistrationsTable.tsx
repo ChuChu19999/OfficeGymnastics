@@ -238,6 +238,8 @@ const RegistrationsTable = () => {
           dataSource={table.data}
           pagination={pagination}
           onChange={table.handleTableChange}
+          sortDirections={['ascend', 'descend']}
+          showSorterTooltip={false}
           scroll={{ x: 1800 }}
         />
       </div>

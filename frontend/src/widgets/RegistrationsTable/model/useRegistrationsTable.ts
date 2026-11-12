@@ -104,8 +104,14 @@ export const useRegistrationsTable = () => {
     setPageSize(nextSize);
 
     const single = Array.isArray(sorter) ? sorter[0] : sorter;
-    if (single?.field && typeof single.field === 'string' && single.order) {
-      const nextSortBy = single.field;
+    const rawField = single?.columnKey ?? single?.field;
+    const nextSortBy = Array.isArray(rawField)
+      ? rawField.filter(part => typeof part === 'string').join('.')
+      : typeof rawField === 'string' || typeof rawField === 'number'
+        ? String(rawField)
+        : '';
+
+    if (nextSortBy && single?.order) {
       const nextSortOrder = single.order === 'ascend' ? 'asc' : 'desc';
       const sortChanged = nextSortBy !== sortBy || nextSortOrder !== sortOrder;
       setSortBy(nextSortBy);
@@ -114,7 +120,15 @@ export const useRegistrationsTable = () => {
       return;
     }
 
+    // antd в конце цикла sortDirections отдаёт order=null.
+    // Дефолт таблицы — last_seen_at desc: клик с descend → null → если вернуть тот же desc,
+    // кажется, что «ничего не происходит». Для активной колонки переключаем направление.
     if (single && !single.order) {
+      if (nextSortBy && nextSortBy === sortBy) {
+        setSortOrder(current => (current === 'desc' ? 'asc' : 'desc'));
+        setPage(1);
+        return;
+      }
       setSortBy('last_seen_at');
       setSortOrder('desc');
       setPage(1);

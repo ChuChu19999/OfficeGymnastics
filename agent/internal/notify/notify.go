@@ -22,7 +22,7 @@ type Sender struct {
 
 // Show показывает уведомление. onClosed — только по NotificationClosed / таймауту.
 // Браузер открывается только по ActionInvoked / stdout «default», никогда по закрытию.
-// На Fly в теле: кликабельный текст, ссылка «Открыть изображение» и иконка — все ведут на картинку.
+// openURL — ссылка «Подробности» в теле и действие default (без превью-файла).
 func (s Sender) Show(title, message, openURL string, onClosed func()) error {
 	done := onceFunc(onClosed)
 	expire := s.ExpireSeconds
@@ -61,8 +61,7 @@ func (s Sender) notifySend(title, message, openURL string, expireSec int, onClos
 		"--print-id",
 	}
 	if canOpen {
-		// default — клик по телу; на Fly дополнительно есть HTML-ссылка в body.
-		args = append(args, "--action=default=Открыть изображение")
+		args = append(args, "--action=default=Подробности")
 	}
 	args = append(args, title, body)
 
@@ -117,18 +116,15 @@ func buildBody(message, openURL string) string {
 	if strings.TrimSpace(openURL) == "" {
 		return msg
 	}
-	// Fly: HTML-ссылки в теле тоста. Три способа открыть картинку (пока все сразу):
-	// клик по тексту, «Открыть изображение», иконка; плюс --action=default на клик по телу.
+	// Текст без <a>. Клик по телу тоста — --action=default; внизу ссылка «Подробности».
 	safeURL := html.EscapeString(openURL)
-	openText := fmt.Sprintf(`<a href="%s">Открыть изображение</a>`, safeURL)
-	icon := fmt.Sprintf(`<a href="%s" title="Открыть изображение">🖼</a>`, safeURL)
+	openLink := fmt.Sprintf(`<a href="%s">Подробности</a>`, safeURL)
 	if msg == "" {
-		return openText + "<br/>" + icon
+		return openLink
 	}
 	safeMsg := html.EscapeString(msg)
 	safeMsg = strings.ReplaceAll(safeMsg, "\n", "<br/>")
-	clickableMsg := fmt.Sprintf(`<a href="%s">%s</a>`, safeURL, safeMsg)
-	return clickableMsg + "<br/><br/>" + openText + "<br/>" + icon
+	return safeMsg + "<br/><br/>" + openLink
 }
 
 func readNotificationID(r io.Reader) (uint32, error) {

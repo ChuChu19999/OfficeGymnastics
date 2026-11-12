@@ -98,7 +98,11 @@ def _sort_key(item: RegistrationResponse, sort_by: str):
         return (1, "")
     if isinstance(value, str):
         return (0, value.casefold())
-    return (0, value)
+    # datetime / date — по ISO, чтобы asc/desc стабильно менял порядок.
+    isoformat = getattr(value, "isoformat", None)
+    if callable(isoformat):
+        return (0, isoformat())
+    return (0, str(value))
 
 
 async def list_registrations(
