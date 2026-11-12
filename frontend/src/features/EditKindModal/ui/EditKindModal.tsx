@@ -22,9 +22,6 @@ const ExclusionFields = () => (
       <Input />
     </Form.Item>
     <ExclusionUsernameField />
-    <Form.Item name="hostname" label="Имя компьютера">
-      <Input placeholder="ws-ivanov" />
-    </Form.Item>
     <Form.Item name="reason" label="Причина">
       <Input />
     </Form.Item>

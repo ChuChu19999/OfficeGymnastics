@@ -1,9 +1,17 @@
 .registrations-table {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 0;
   min-width: 0;
   width: 100%;
+  max-width: 100%;
+  background: #fcfcfc;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(40, 40, 40, 0.12);
+  border: 1px solid #babfc7;
+  overflow: hidden;
+  font-family: 'HeliosCondC', sans-serif;
+  box-sizing: border-box;
 }
 
 .registrations-table-filters {
@@ -11,10 +19,74 @@
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 8px;
   align-items: center;
+  padding: 12px;
+  background: #ffffff;
+  border-bottom: 2px solid #e4e6e8;
+  box-sizing: border-box;
 }
 
 .registrations-table-filters-actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.registrations-table-body {
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+}
+
+.registrations-table .ant-table {
+  font-family: 'HeliosCondC', sans-serif;
+  font-size: 14px;
+  background: transparent;
+}
+
+.registrations-table .ant-table-container {
+  border-inline-start: none !important;
+  border-top: none !important;
+}
+
+.registrations-table .ant-table-thead > tr > th {
+  padding: 8px 10px !important;
+  text-align: left;
+  font-weight: 400;
+  color: #282828;
+  background: #efeff0 !important;
+  border-bottom: 1px solid #e4e6e8 !important;
+  font-family: 'HeliosCondC', sans-serif;
+}
+
+.registrations-table .ant-table-tbody > tr > td {
+  padding: 8px 10px !important;
+  color: #282828;
+  border-bottom: 1px solid #e4e6e8 !important;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.registrations-table .ant-table-tbody > tr:hover > td {
+  background: #f5f5f5 !important;
+}
+
+.registrations-table .ant-table-cell-ellipsis {
+  overflow: hidden;
+}
+
+.registrations-table-cell-ellipsis {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.registrations-table .ant-pagination {
+  margin: 12px !important;
+  font-family: 'HeliosCondC', sans-serif;
+}
+
+.registrations-table .ant-table-wrapper .ant-table-pagination.ant-pagination {
+  margin: 12px;
 }

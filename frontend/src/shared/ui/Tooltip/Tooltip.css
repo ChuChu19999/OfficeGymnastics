@@ -18,3 +18,13 @@
   display: inline-flex;
   line-height: 0;
 }
+
+.tooltip-trigger {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: bottom;
+  cursor: default;
+  color: inherit;
+  line-height: inherit;
+}

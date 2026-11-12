@@ -22,7 +22,7 @@ type Sender struct {
 
 // Show показывает уведомление. onClosed — только по NotificationClosed / таймауту.
 // Браузер открывается только по ActionInvoked / stdout «default», никогда по закрытию.
-// На Fly в теле также даётся HTML-ссылка на изображение (кликабельна в тосте).
+// На Fly в теле: кликабельный текст, ссылка «Открыть изображение» и иконка — все ведут на картинку.
 func (s Sender) Show(title, message, openURL string, onClosed func()) error {
 	done := onceFunc(onClosed)
 	expire := s.ExpireSeconds
@@ -117,14 +117,18 @@ func buildBody(message, openURL string) string {
 	if strings.TrimSpace(openURL) == "" {
 		return msg
 	}
-	// Fly: body с HTML hyperlink (docs.astralinux.ru, notification center).
-	link := fmt.Sprintf(`<a href="%s">Открыть изображение</a>`, html.EscapeString(openURL))
+	// Fly: HTML-ссылки в теле тоста. Три способа открыть картинку (пока все сразу):
+	// клик по тексту, «Открыть изображение», иконка; плюс --action=default на клик по телу.
+	safeURL := html.EscapeString(openURL)
+	openText := fmt.Sprintf(`<a href="%s">Открыть изображение</a>`, safeURL)
+	icon := fmt.Sprintf(`<a href="%s" title="Открыть изображение">🖼</a>`, safeURL)
 	if msg == "" {
-		return link
+		return openText + "<br/>" + icon
 	}
 	safeMsg := html.EscapeString(msg)
 	safeMsg = strings.ReplaceAll(safeMsg, "\n", "<br/>")
-	return safeMsg + "<br/><br/>" + link
+	clickableMsg := fmt.Sprintf(`<a href="%s">%s</a>`, safeURL, safeMsg)
+	return clickableMsg + "<br/><br/>" + openText + "<br/>" + icon
 }
 
 func readNotificationID(r io.Reader) (uint32, error) {

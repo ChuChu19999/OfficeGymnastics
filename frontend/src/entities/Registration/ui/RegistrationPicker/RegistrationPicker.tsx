@@ -3,13 +3,13 @@ import { createPortal } from 'react-dom';
 import { notify } from '@/shared/lib/notify';
 import { Input } from '@/shared/ui/FormItems';
 import { Spin } from '@/shared/ui/Spin';
-import { useEmployeeSearch } from '../../model/useEmployeeSearch';
-import type { Employee } from '../../api';
-import './UserPicker.css';
+import { useRegistrationSearch } from '../../model/useRegistrationSearch';
+import type { Registration } from '../../api';
+import './RegistrationPicker.css';
 
-interface UserPickerProps {
-  value?: Employee | null;
-  onChange?: (employee: Employee | null) => void;
+interface RegistrationPickerProps {
+  value?: Registration | null;
+  onChange?: (registration: Registration | null) => void;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
@@ -18,19 +18,27 @@ interface UserPickerProps {
   id?: string;
 }
 
-const employeeKey = (employee: Employee): string =>
-  employee.hash_md5 || `${employee.full_name}:${employee.ad_login ?? ''}`;
+const registrationKey = (item: Registration): string =>
+  item.id || `${item.username}:${item.hostname}`;
 
-const UserPicker = ({
+const displayLabel = (item: Registration): string => {
+  const fio = item.employee_full_name?.trim();
+  if (fio) {
+    return fio;
+  }
+  return item.username;
+};
+
+const RegistrationPicker = ({
   value,
   onChange,
-  placeholder = 'Введите ФИО сотрудника',
+  placeholder = 'Начните вводить ФИО',
   disabled = false,
   className = '',
   error,
   allowClear = true,
   id,
-}: UserPickerProps) => {
+}: RegistrationPickerProps) => {
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -44,19 +52,19 @@ const UserPicker = ({
     data: searchResults = [],
     isFetching,
     isError,
-  } = useEmployeeSearch(debouncedSearch, canSearch);
+  } = useRegistrationSearch(debouncedSearch, canSearch);
 
   const options = canSearch ? searchResults : [];
 
   useEffect(() => {
     if (isError) {
-      notify.error('Не удалось загрузить список сотрудников');
+      notify.error('Не удалось загрузить список зарегистрированных пользователей');
     }
   }, [isError]);
 
   useEffect(() => {
     if (value) {
-      setSearchText(value.full_name);
+      setSearchText(displayLabel(value));
       return;
     }
     setSearchText('');
@@ -137,10 +145,10 @@ const UserPicker = ({
     [onChange]
   );
 
-  const handleSelect = (employee: Employee) => {
-    setSearchText(employee.full_name);
+  const handleSelect = (registration: Registration) => {
+    setSearchText(displayLabel(registration));
     setDebouncedSearch('');
-    onChange?.(employee);
+    onChange?.(registration);
   };
 
   const handleClear = () => {
@@ -159,26 +167,33 @@ const UserPicker = ({
     return createPortal(
       <div
         ref={dropdownRef}
-        className="user-picker-dropdown"
+        className="registration-picker-dropdown"
         role="listbox"
-        aria-label="Список сотрудников"
+        aria-label="Список зарегистрированных пользователей"
       >
         <Spin spinning={isFetching} size="small">
           {!isFetching && options.length === 0 ? (
-            <div className="user-picker-dropdown-empty">Никого не нашли</div>
+            <div className="registration-picker-dropdown-empty">
+              Никого не нашли среди наших пользователей
+            </div>
           ) : null}
           {!isFetching
-            ? options.map(employee => (
+            ? options.map(item => (
                 <button
-                  key={employeeKey(employee)}
+                  key={registrationKey(item)}
                   type="button"
                   role="option"
-                  className="user-picker-option"
-                  onClick={() => handleSelect(employee)}
+                  className="registration-picker-option"
+                  onClick={() => handleSelect(item)}
                 >
-                  <span className="user-picker-option-name">{employee.full_name}</span>
-                  <span className="user-picker-option-meta">
-                    {[employee.job_title, employee.work_place, employee.ad_login]
+                  <span className="registration-picker-option-name">{displayLabel(item)}</span>
+                  <span className="registration-picker-option-meta">
+                    {[
+                      item.username,
+                      item.hostname,
+                      item.employee_department,
+                      item.employee_division,
+                    ]
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
@@ -192,7 +207,7 @@ const UserPicker = ({
   };
 
   return (
-    <div ref={containerRef} className={`user-picker-container ${className}`.trim()}>
+    <div ref={containerRef} className={`registration-picker-container ${className}`.trim()}>
       <div ref={inputRef}>
         <Input
           id={id}
@@ -204,10 +219,10 @@ const UserPicker = ({
           onClear={handleClear}
         />
       </div>
-      {error ? <div className="user-picker-error">{error}</div> : null}
+      {error ? <div className="registration-picker-error">{error}</div> : null}
       {renderDropdown()}
     </div>
   );
 };
 
-export default UserPicker;
+export default RegistrationPicker;

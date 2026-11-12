@@ -19,10 +19,11 @@ const TooltipLocal = ({
   children,
   ...props
 }: TooltipLocalProps) => {
+  const hasChildren = children != null;
   return (
     <AntTooltip placement={placement} trigger={trigger} {...props}>
-      <span className="tooltip-icon-wrapper">
-        {children ?? <CircleHelpIcon size={22} className="animated-icon" />}
+      <span className={hasChildren ? 'tooltip-trigger' : 'tooltip-icon-wrapper'}>
+        {hasChildren ? children : <CircleHelpIcon size={22} className="animated-icon" />}
       </span>
     </AntTooltip>
   );

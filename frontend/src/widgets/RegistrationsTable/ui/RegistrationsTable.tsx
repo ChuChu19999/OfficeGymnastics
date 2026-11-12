@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react';
 import { Switch, Table } from 'antd';
 import dayjs from 'dayjs';
 import type { Registration } from '@/entities/Registration';
 import { Button } from '@/shared/ui/Button';
 import { Input, Select } from '@/shared/ui/FormItems';
+import { Tooltip } from '@/shared/ui/Tooltip';
 import { useRegistrationsTable, type ActiveFilter } from '../model/useRegistrationsTable';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import './RegistrationsTable.css';
@@ -10,6 +12,15 @@ import './RegistrationsTable.css';
 const formatDateTime = (value: string): string => {
   const parsed = dayjs(value);
   return parsed.isValid() ? parsed.format('DD.MM.YYYY HH:mm:ss') : value;
+};
+
+const EllipsisCell = ({ text }: { text: string }): ReactNode => {
+  const display = text.trim() ? text : '—';
+  return (
+    <Tooltip title={display} placement="top">
+      <span className="registrations-table-cell-ellipsis">{display}</span>
+    </Tooltip>
+  );
 };
 
 const RegistrationsTable = () => {
@@ -28,7 +39,8 @@ const RegistrationsTable = () => {
             : 'descend'
           : null,
       width: 220,
-      ellipsis: true,
+      ellipsis: { showTitle: false },
+      render: (_value, record) => <EllipsisCell text={record.employee_full_name || ''} />,
     },
     {
       title: 'Username',
@@ -38,7 +50,8 @@ const RegistrationsTable = () => {
       sortOrder:
         table.sortBy === 'username' ? (table.sortOrder === 'asc' ? 'ascend' : 'descend') : null,
       width: 140,
-      ellipsis: true,
+      ellipsis: { showTitle: false },
+      render: (_value, record) => <EllipsisCell text={record.username} />,
     },
     {
       title: 'Подразделение',
@@ -52,8 +65,8 @@ const RegistrationsTable = () => {
             : 'descend'
           : null,
       width: 180,
-      ellipsis: true,
-      render: (_value, record) => record.employee_department || '—',
+      ellipsis: { showTitle: false },
+      render: (_value, record) => <EllipsisCell text={record.employee_department || ''} />,
     },
     {
       title: 'Отдел',
@@ -67,8 +80,8 @@ const RegistrationsTable = () => {
             : 'descend'
           : null,
       width: 160,
-      ellipsis: true,
-      render: (_value, record) => record.employee_division || '—',
+      ellipsis: { showTitle: false },
+      render: (_value, record) => <EllipsisCell text={record.employee_division || ''} />,
     },
     {
       title: 'Hostname',
@@ -78,7 +91,8 @@ const RegistrationsTable = () => {
       sortOrder:
         table.sortBy === 'hostname' ? (table.sortOrder === 'asc' ? 'ascend' : 'descend') : null,
       width: 140,
-      ellipsis: true,
+      ellipsis: { showTitle: false },
+      render: (_value, record) => <EllipsisCell text={record.hostname} />,
     },
     {
       title: 'IP callback',
@@ -92,8 +106,10 @@ const RegistrationsTable = () => {
             : 'descend'
           : null,
       width: 200,
-      ellipsis: true,
+      ellipsis: { showTitle: false },
+      render: (_value, record) => <EllipsisCell text={record.callback_base_url} />,
     },
+
     {
       title: 'Последняя активность',
       dataIndex: 'last_seen_at',
@@ -109,10 +125,12 @@ const RegistrationsTable = () => {
       dataIndex: 'id',
       key: 'id',
       width: 280,
-      ellipsis: true,
+      ellipsis: { showTitle: false },
+      render: (_value, record) => <EllipsisCell text={record.id} />,
     },
+
     {
-      title: 'Добавлен',
+      title: 'Дата регистрации',
       dataIndex: 'created_at',
       key: 'created_at',
       sorter: true,
@@ -211,16 +229,18 @@ const RegistrationsTable = () => {
         </div>
       </div>
 
-      <Table<Registration>
-        rowKey="id"
-        size="middle"
-        loading={table.isLoading}
-        columns={columns}
-        dataSource={table.data}
-        pagination={pagination}
-        onChange={table.handleTableChange}
-        scroll={{ x: 1800 }}
-      />
+      <div className="registrations-table-body">
+        <Table<Registration>
+          rowKey="id"
+          size="middle"
+          loading={table.isLoading}
+          columns={columns}
+          dataSource={table.data}
+          pagination={pagination}
+          onChange={table.handleTableChange}
+          scroll={{ x: 1800 }}
+        />
+      </div>
     </div>
   );
 };
