@@ -29,6 +29,7 @@ const DevAuthGate = ({ onSuccess }: DevAuthGateProps) => {
   const [isIssuing, setIsIssuing] = useState(!blockedOnMount);
   const onSuccessRef = useRef(onSuccess);
   onSuccessRef.current = onSuccess;
+  const startedRef = useRef(false);
 
   const issueSession = async () => {
     setIsIssuing(true);
@@ -41,10 +42,16 @@ const DevAuthGate = ({ onSuccess }: DevAuthGateProps) => {
         hash_snils: DEV_DEFAULTS.hash_snils,
         roles: [...DEV_DEFAULTS.roles],
       });
+      // Сразу проверяем, что cookie сессии реально доезжает на /me.
+      await authApi.getMe();
       devLoginBlock.clear();
       onSuccessRef.current();
     } catch (error: unknown) {
-      const message = extractErrorMessage(error, 'Не удалось создать локальную сессию.');
+      devLoginBlock.block();
+      const message = extractErrorMessage(
+        error,
+        'Не удалось создать локальную сессию. Проверьте Vite proxy /api и CORS.'
+      );
       setErrorMessage(message);
       notify.error(message);
     } finally {
@@ -53,9 +60,10 @@ const DevAuthGate = ({ onSuccess }: DevAuthGateProps) => {
   };
 
   useEffect(() => {
-    if (devLoginBlock.isBlocked()) {
+    if (devLoginBlock.isBlocked() || startedRef.current) {
       return;
     }
+    startedRef.current = true;
     void issueSession();
   }, []);
 
@@ -77,6 +85,7 @@ const DevAuthGate = ({ onSuccess }: DevAuthGateProps) => {
                   block
                   disabled={isIssuing}
                   onClick={() => {
+                    startedRef.current = true;
                     void issueSession();
                   }}
                 >

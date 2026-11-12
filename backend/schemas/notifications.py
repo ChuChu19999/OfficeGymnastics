@@ -487,3 +487,27 @@ class HealthResponse(BaseModel):
         default=None,
         description="Сколько миллисекунд отвечает база. Пусто — база недоступна.",
     )
+
+
+class RegistrationUpdate(BaseModel):
+    is_active: bool = Field(description="Активна ли регистрация (deleted_at IS NULL).")
+
+
+class RegistrationResponse(BaseModel):
+    id: UUID = Field(description="Идентификатор регистрации.")
+    username: str = Field(description="Логин на ПК (как в агенте).")
+    hostname: str = Field(description="Имя компьютера.")
+    callback_base_url: str = Field(description="Адрес callback (IP/URL агента).")
+    last_seen_at: datetime = Field(description="Последняя активность агента.")
+    created_at: datetime = Field(description="Когда запись добавлена.")
+    is_active: bool = Field(description="Активна ли регистрация.")
+    employee_full_name: str = Field(description="ФИО из HR или статус (уволен / неизвестен).")
+    employee_department: str | None = Field(description="Подразделение из HR.")
+    employee_division: str | None = Field(description="Отдел из HR.")
+
+
+class RegistrationListResponse(BaseModel):
+    items: list[RegistrationResponse] = Field(description="Страница регистраций.")
+    total: int = Field(description="Всего записей с учётом фильтров.")
+    page: int = Field(description="Номер страницы (с 1).")
+    page_size: int = Field(description="Размер страницы.")

@@ -274,6 +274,61 @@ async def create_registration(db: AsyncSession, entity: AgentRegistration) -> Ag
     return entity
 
 
+async def get_registration_by_id(
+    db: AsyncSession,
+    registration_id: UUID,
+    *,
+    include_deleted: bool = False,
+) -> AgentRegistration | None:
+    """Вернуть регистрацию по id."""
+    query = select(AgentRegistration).where(AgentRegistration.id == registration_id)
+    if not include_deleted:
+        query = filter_not_deleted(query, AgentRegistration.deleted_at)
+    return await execute_scalar_one_or_none(db, query)
+
+
+def _apply_registration_db_filters(
+    query: Select[tuple[AgentRegistration]],
+    *,
+    username: str | None,
+    hostname: str | None,
+    callback_base_url: str | None,
+    is_active: bool | None,
+) -> Select[tuple[AgentRegistration]]:
+    if username:
+        query = query.where(AgentRegistration.username.ilike(f"%{username.strip()}%"))
+    if hostname:
+        query = query.where(AgentRegistration.hostname.ilike(f"%{hostname.strip()}%"))
+    if callback_base_url:
+        query = query.where(AgentRegistration.callback_base_url.ilike(f"%{callback_base_url.strip()}%"))
+    if is_active is True:
+        query = filter_not_deleted(query, AgentRegistration.deleted_at)
+    elif is_active is False:
+        query = query.where(AgentRegistration.deleted_at.is_not(None))
+    return query
+
+
+async def list_registrations(
+    db: AsyncSession,
+    *,
+    username: str | None = None,
+    hostname: str | None = None,
+    callback_base_url: str | None = None,
+    is_active: bool | None = None,
+) -> list[AgentRegistration]:
+    """Вернуть регистрации с фильтрами по полям БД (включая soft-deleted при is_active=None/False)."""
+    query = select(AgentRegistration)
+    query = _apply_registration_db_filters(
+        query,
+        username=username,
+        hostname=hostname,
+        callback_base_url=callback_base_url,
+        is_active=is_active,
+    )
+    query = query.order_by(AgentRegistration.last_seen_at.desc())
+    return await execute_scalars_all(db, query)
+
+
 async def list_pending_deliveries_for_agent(
     db: AsyncSession,
     *,

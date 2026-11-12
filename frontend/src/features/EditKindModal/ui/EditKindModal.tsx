@@ -6,6 +6,7 @@ import { Input, InputText } from '@/shared/ui/FormItems';
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/Modal';
 import { useEditKindModal } from '../model/useEditKindModal';
+import ExclusionUsernameField from './ExclusionUsernameField';
 import './EditKindModal.css';
 
 interface EditKindModalProps {
@@ -20,9 +21,7 @@ const ExclusionFields = () => (
     <Form.Item name="kind_id" hidden>
       <Input />
     </Form.Item>
-    <Form.Item name="username" label="Логин пользователя">
-      <Input placeholder="ivanov" />
-    </Form.Item>
+    <ExclusionUsernameField />
     <Form.Item name="hostname" label="Имя компьютера">
       <Input placeholder="ws-ivanov" />
     </Form.Item>

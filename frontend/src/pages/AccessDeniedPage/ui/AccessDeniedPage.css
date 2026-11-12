@@ -1,0 +1,27 @@
+.access-denied-page {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background-color: #d3ebf8;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+.access-denied-page .error-card-wrapper {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+.access-denied-page__actions {
+  padding: 0 20px 32px;
+  display: flex;
+  justify-content: center;
+}

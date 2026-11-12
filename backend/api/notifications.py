@@ -25,11 +25,14 @@ from schemas.notifications import (
     PayloadCreate,
     PayloadResponse,
     PayloadUpdate,
+    RegistrationListResponse,
+    RegistrationResponse,
+    RegistrationUpdate,
     ScheduleCreate,
     ScheduleResponse,
     ScheduleUpdate,
 )
-from services import health as health_svc, notifications as svc
+from services import health as health_svc, notifications as svc, registrations as registrations_svc
 
 router_v1 = APIRouter(prefix="/v1")
 
@@ -41,6 +44,7 @@ schedules_router = APIRouter(tags=["schedules"])
 exclusions_router = APIRouter(tags=["exclusions"])
 broadcasts_router = APIRouter(tags=["broadcasts"])
 agents_router = APIRouter(tags=["agents"])
+registrations_router = APIRouter(tags=["registrations"])
 
 
 @health_router.get(
@@ -384,6 +388,68 @@ async def agent_file(file_id: UUID, db: DbSession) -> Response:
     return build_binary_response(content, media_type=media_type)
 
 
+@registrations_router.get(
+    "/registrations",
+    response_model=RegistrationListResponse,
+    summary="Список регистраций агентов",
+    description=(
+        "Зарегистрированные пользователи/ПК с ФИО и подразделением из HR. Фильтры и сортировка; пагинация серверная."
+    ),
+)
+@IsAuthenticated
+async def list_registrations(
+    db: DbSession,
+    page: Annotated[int, Query(ge=1, description="Номер страницы")] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100, description="Размер страницы")] = 20,
+    username: Annotated[str | None, Query(description="Поиск по логину")] = None,
+    hostname: Annotated[str | None, Query(description="Поиск по имени ПК")] = None,
+    callback_base_url: Annotated[str | None, Query(description="Поиск по callback URL")] = None,
+    is_active: Annotated[bool | None, Query(description="Только активные / только неактивные")] = None,
+    employee_full_name: Annotated[str | None, Query(description="Поиск по ФИО")] = None,
+    employee_department: Annotated[str | None, Query(description="Поиск по подразделению")] = None,
+    employee_division: Annotated[str | None, Query(description="Поиск по отделу")] = None,
+    sort_by: Annotated[
+        str,
+        Query(
+            description=(
+                "Поле сортировки: employee_full_name, username, employee_department, "
+                "employee_division, hostname, callback_base_url, last_seen_at, created_at, is_active"
+            )
+        ),
+    ] = "last_seen_at",
+    sort_order: Annotated[str, Query(description="asc или desc")] = "desc",
+) -> RegistrationListResponse:
+    return await registrations_svc.list_registrations(
+        db,
+        page=page,
+        page_size=page_size,
+        username=username,
+        hostname=hostname,
+        callback_base_url=callback_base_url,
+        is_active=is_active,
+        employee_full_name=employee_full_name,
+        employee_department=employee_department,
+        employee_division=employee_division,
+        sort_by=sort_by,
+        sort_order=sort_order,
+    )
+
+
+@registrations_router.patch(
+    "/registrations/{registration_id}",
+    response_model=RegistrationResponse,
+    summary="Изменить активность регистрации",
+    description="Единственное редактируемое поле: is_active (soft-delete / восстановление).",
+)
+@IsAuthenticated
+async def update_registration(
+    registration_id: UUID,
+    body: RegistrationUpdate,
+    db: DbSession,
+) -> RegistrationResponse:
+    return await registrations_svc.update_registration(db, registration_id, body)
+
+
 router_v1.include_router(health_router)
 router_v1.include_router(kinds_router)
 router_v1.include_router(payloads_router)
@@ -392,3 +458,4 @@ router_v1.include_router(schedules_router)
 router_v1.include_router(exclusions_router)
 router_v1.include_router(broadcasts_router)
 router_v1.include_router(agents_router)
+router_v1.include_router(registrations_router)

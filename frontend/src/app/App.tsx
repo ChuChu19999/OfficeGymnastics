@@ -2,12 +2,20 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntApp, ConfigProvider } from 'antd';
 import ruRU from 'antd/locale/ru_RU';
+import { AccessDeniedPage } from '@/pages/AccessDeniedPage';
 import { LoadingPage } from '@/pages/LoadingPage';
 import { NotifyProvider } from '@/shared/lib/notify';
 import { AppErrorBoundary } from './AppErrorBoundary';
 import { DevAuthGate, useAuthBootstrap, useAxiosInterceptors } from './auth';
 import { AppLayout } from './layouts';
-import { HelpPage, HomePage, NotFoundPage, NotificationsPage } from './lazyPages';
+import {
+  HelpPage,
+  HomePage,
+  NotFoundPage,
+  NotificationsPage,
+  RegistrationsPage,
+} from './lazyPages';
+
 import '@/shared/assets';
 import './App.css';
 
@@ -33,6 +41,7 @@ function AppRoutes({ username }: { username: string }) {
         <Route path="/" element={<AppLayout username={username} />}>
           <Route index element={<HomePage />} />
           <Route path="notifications" element={<NotificationsPage />} />
+          <Route path="registrations" element={<RegistrationsPage />} />
           <Route path="help" element={<HelpPage />} />
           <Route path="broadcast" element={<Navigate to="/notifications" replace />} />
           <Route path="kinds" element={<Navigate to="/notifications" replace />} />
@@ -48,11 +57,16 @@ function AppRoutes({ username }: { username: string }) {
 }
 
 function AppContent() {
-  const { isReady, needsDevLogin, username, markDevLoginDone } = useAuthBootstrap();
+  const { isReady, needsDevLogin, accessDenied, username, markDevLoginDone, retryLogin } =
+    useAuthBootstrap();
   useAxiosInterceptors();
 
   if (needsDevLogin) {
     return <DevAuthGate onSuccess={markDevLoginDone} />;
+  }
+
+  if (accessDenied) {
+    return <AccessDeniedPage onRetryLogin={retryLogin} />;
   }
 
   if (!isReady) {

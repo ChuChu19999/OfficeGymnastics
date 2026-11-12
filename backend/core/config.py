@@ -74,6 +74,8 @@ class Settings(BaseSettings):
 
     CERT_PATH: str = ""
 
+    HR_API_URL: str = ""
+
 
 settings = Settings()  # type: ignore[call-arg]
 

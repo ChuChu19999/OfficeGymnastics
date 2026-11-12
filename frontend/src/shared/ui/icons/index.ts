@@ -10,7 +10,7 @@ export {
   ThunderboltOutlined,
 } from '@ant-design/icons';
 export type { AnimatedIconHandle } from './CreateAnimatedAntdIcon';
-export { TagsAntdIcon } from './AntdNavIcons';
+export { TagsAntdIcon, UsersAntdIcon } from './AntdNavIcons';
 
 export { CircleHelpIcon } from './CircleHelpIcon';
 export type { CircleHelpIconHandle } from './CircleHelpIcon';

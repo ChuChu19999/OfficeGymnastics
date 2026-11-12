@@ -575,6 +575,7 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
         if not _agent_interested(entity, row.kind.code):
             continue
         pending_items.append(_delivery_item(kind=row.kind, payload=row.payload, delivery=row))
+    logger.info("agent register: hostname={}", entity.hostname)
     return AgentRegisterResponse(
         id=entity.id,
         username=entity.username,

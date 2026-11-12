@@ -12,6 +12,7 @@ from core.config import settings
 from core.exception_handlers import business_logic_exception_handler
 from core.exceptions import BusinessLogicError
 from core.frontend_static import setup_frontend_static
+from core.http_clients import close_all_clients, init_hr_client
 from core.path_prefix import StripPublicPathPrefixMiddleware
 from core.swagger import setup_swagger_ui
 from self_check import assert_all_self_checks
@@ -28,6 +29,8 @@ OPENAPI_TAGS = (
     {"name": "exclusions", "description": "Кому не слать"},
     {"name": "broadcasts", "description": "Срочная рассылка сразу всем"},
     {"name": "agents", "description": "Программа на рабочих компьютерах"},
+    {"name": "registrations", "description": "Зарегистрированные пользователи и ПК"},
+    {"name": "employees", "description": "Поиск сотрудников в HR для пикера"},
 )
 
 
@@ -35,6 +38,7 @@ OPENAPI_TAGS = (
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Запустить и остановить приложение."""
     assert_all_self_checks()
+    init_hr_client()
     stop = asyncio.Event()
     task = asyncio.create_task(schedule_loop(stop))
     try:
@@ -44,6 +48,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+        await close_all_clients()
 
 
 app = FastAPI(

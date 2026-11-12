@@ -1,2 +1,7 @@
 export { devLoginBlock } from './tokenStorage';
-export { buildReturnTo, clearLoginRedirectGuard, redirectToLogin } from './authRedirect';
+export {
+  buildReturnTo,
+  clearLoginRedirectGuard,
+  hasLoginRedirectGuard,
+  redirectToLogin,
+} from './authRedirect';

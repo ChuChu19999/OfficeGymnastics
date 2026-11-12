@@ -23,3 +23,7 @@ class ForbiddenError(BusinessLogicError):
 
     def __init__(self, message: str = "Отказано в доступе"):
         super().__init__(message)
+
+
+class ServiceUnavailableError(BusinessLogicError):
+    """Исключение при недоступности внешнего сервиса."""

@@ -1,4 +1,4 @@
-import { CircleHelpIcon, HomeIcon, TagsAntdIcon } from '@/shared/ui/icons';
+import { CircleHelpIcon, HomeIcon, TagsAntdIcon, UsersAntdIcon } from '@/shared/ui/icons';
 import type { SidebarRouteItem } from '../ui/SideBar';
 
 export const sidebarRoutes: SidebarRouteItem[] = [
@@ -11,6 +11,11 @@ export const sidebarRoutes: SidebarRouteItem[] = [
     label: 'Уведомления',
     path: '/notifications',
     Icon: TagsAntdIcon,
+  },
+  {
+    label: 'Пользователи',
+    path: '/registrations',
+    Icon: UsersAntdIcon,
   },
   {
     label: 'Помощь',

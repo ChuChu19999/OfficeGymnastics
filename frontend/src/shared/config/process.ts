@@ -1,4 +1,5 @@
-export const API_URL = import.meta.env.VITE_API_URL;
+/** База API. В DEV пустая строка = same-origin + Vite proxy /api. */
+export const API_URL = import.meta.env.VITE_API_URL ?? '';
 
 /**
  * Только Vite dev-server (import.meta.env.DEV).

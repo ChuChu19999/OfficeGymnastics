@@ -1,0 +1,20 @@
+.registrations-table {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  width: 100%;
+}
+
+.registrations-table-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+  align-items: center;
+}
+
+.registrations-table-filters-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

@@ -1,0 +1,23 @@
+.exclusion-username-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.exclusion-username-field-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.exclusion-username-field-label {
+  font-size: 14px;
+  color: rgba(0, 0, 0, 0.88);
+}
+
+.exclusion-username-field-hint {
+  margin: 0;
+  font-size: 12px;
+  color: #8c8c8c;
+}

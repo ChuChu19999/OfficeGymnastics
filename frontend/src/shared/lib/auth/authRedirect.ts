@@ -14,12 +14,21 @@ export const clearLoginRedirectGuard = (): void => {
   }
 };
 
+/** Уже уходили на login в этой вкладке (вернулись без сессии / IdP недоступен). */
+export const hasLoginRedirectGuard = (): boolean => {
+  try {
+    return sessionStorage.getItem(LOGIN_REDIRECT_GUARD_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
 /** Редирект на BFF OIDC login один раз (иначе Loading ↔ 401 зацикливаются). */
 export const redirectToLogin = (): void => {
+  if (hasLoginRedirectGuard()) {
+    return;
+  }
   try {
-    if (sessionStorage.getItem(LOGIN_REDIRECT_GUARD_KEY) === '1') {
-      return;
-    }
     sessionStorage.setItem(LOGIN_REDIRECT_GUARD_KEY, '1');
   } catch {
     // ignore
