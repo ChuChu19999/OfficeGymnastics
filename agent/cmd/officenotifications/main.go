@@ -39,26 +39,43 @@ func main() {
 		fatalf("конфиг: %v", err)
 	}
 
-	sender := notify.Sender{ExpireSeconds: cfg.ExpireSeconds}
-	gate := &notify.Gate{}
+	if err := notify.InitGUI(); err != nil {
+		fatalf("gtk: %v", err)
+	}
 
 	if *once {
-		closed := make(chan struct{})
-		if err := sender.Show("Office Notifications", "Тестовое уведомление агента", "", false, func() {
-			close(closed)
-		}); err != nil {
-			fatalf("уведомление: %v", err)
-		}
-		fmt.Println("тестовое уведомление отправлено, ожидаю закрытия...")
-		<-closed
+		runOnce()
 		return
 	}
 
-	runDaemon(cfg, sender, gate)
+	runDaemon(cfg)
 }
 
-func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
+func runOnce() {
+	sender := notify.Sender{}
+	closed := make(chan struct{})
+	if err := sender.Show(notify.ShowParams{
+		Title: "Тестовое уведомление",
+		Body:  "Текст уведомления агента.\nЗакрывается только крестиком.",
+		OnClosed: func() {
+			close(closed)
+			notify.QuitMainLoop()
+		},
+	}); err != nil {
+		fatalf("уведомление: %v", err)
+	}
+	fmt.Println("тестовое уведомление отправлено, ожидаю закрытия...")
+	notify.MainLoop()
+	select {
+	case <-closed:
+	default:
+	}
+}
+
+func runDaemon(cfg config.Config) {
 	client := api.New(cfg.APIBaseURL, cfg.AgentToken)
+	sender := notify.Sender{}
+	gate := &notify.Gate{}
 	username := currentUsername()
 	hostname, _ := os.Hostname()
 
@@ -81,11 +98,28 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 		serverErr <- webhook.ListenAndServe(cfg.ListenAddr(), handler)
 	}()
 
-	// Дать слушателю подняться перед первой регистрацией.
-	time.Sleep(200 * time.Millisecond)
-
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	go func() {
+		runDaemonLoop(ctx, cfg, client, deliver, username, hostname, serverErr)
+		notify.QuitMainLoop()
+	}()
+
+	fmt.Printf("agent started: webhook %s, api=%s\n", cfg.ListenAddr(), cfg.APIBaseURL)
+	notify.MainLoop()
+}
+
+func runDaemonLoop(
+	ctx context.Context,
+	cfg config.Config,
+	client *api.Client,
+	deliver func(api.DeliveryItem) error,
+	username, hostname string,
+	serverErr <-chan error,
+) {
+	// Дать слушателю и GTK main loop подняться перед первой регистрацией.
+	time.Sleep(200 * time.Millisecond)
 
 	var lastSeenAt string
 	doUnregister := func() {
@@ -120,7 +154,6 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 		}
 	}
 
-	// Случайная пауза, чтобы 8000 ПК не стучались в API одновременно.
 	waitJitter := func(maxSec int) bool {
 		if maxSec <= 0 {
 			return true
@@ -140,7 +173,6 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 		}
 	}
 
-	// Первый register быстрее: при dpkg старый процесс уже мог снять регистрацию.
 	firstJitter := cfg.ReregisterEverySeconds
 	if firstJitter > 15 {
 		firstJitter = 15
@@ -152,8 +184,6 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 	doRegister()
 	ticker := time.NewTicker(time.Duration(cfg.ReregisterEverySeconds) * time.Second)
 	defer ticker.Stop()
-
-	fmt.Printf("agent started: webhook %s, api=%s\n", cfg.ListenAddr(), cfg.APIBaseURL)
 
 	periodicJitter := cfg.ReregisterEverySeconds / 3
 	if periodicJitter < 1 {
@@ -168,7 +198,8 @@ func runDaemon(cfg config.Config, sender notify.Sender, gate *notify.Gate) {
 			return
 		case err := <-serverErr:
 			doUnregister()
-			fatalf("webhook server: %v", err)
+			fmt.Fprintf(os.Stderr, "webhook server: %v\n", err)
+			return
 		case <-ticker.C:
 			if !waitJitter(periodicJitter) {
 				doUnregister()
@@ -185,7 +216,6 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 	urgent := strings.EqualFold(item.Priority, "urgent")
 	endHold, ok := gate.TryBegin(item.KindCode, item.PayloadID)
 	if !ok {
-		// Окно того же вида+уведомления ещё на экране — не ack, иначе сервер шлёт новое.
 		fmt.Printf("skipped duplicate open: %s/%s (%s)\n", item.KindCode, item.PayloadID, item.DeliveryID)
 		return false, nil
 	}
@@ -197,9 +227,10 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 			sess.HasDisplay, sess.Locked, sess.Detail)
 	}
 
-	// Картинку не скачиваем: клик открывает API в браузере (без X-Agent-Token).
+	// Картинку агент не скачивает (ни на диск, ни в RAM): при 8000 ПК это бьёт API.
+	// Кнопка «Подробности» — только по клику пользователя.
 	openURL := ""
-	if item.ImageURL != "" && item.PayloadID != "" {
+	if strings.TrimSpace(item.ImageURL) != "" && item.PayloadID != "" {
 		openURL = strings.TrimRight(client.BaseURL, "/") + "/api/v1/payloads/" + item.PayloadID + "/image"
 	}
 	title := item.Title
@@ -215,7 +246,13 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 			fmt.Printf("ack on close %s: %v\n", item.DeliveryID, ackErr)
 		}
 	}
-	if err := sender.Show(title, item.Body, openURL, urgent, onClosed); err != nil {
+	if err := sender.Show(notify.ShowParams{
+		Title:    title,
+		Body:     item.Body,
+		OpenURL:  openURL,
+		Urgent:   urgent,
+		OnClosed: onClosed,
+	}); err != nil {
 		endHold()
 		return false, fmt.Errorf("show %s: %w", item.KindCode, err)
 	}
@@ -245,8 +282,6 @@ func detectLocalIP(apiBaseURL string) (string, error) {
 			port = "80"
 		}
 	}
-	// Dial к API даёт IP исходящего интерфейса; при api на 127.0.0.1 это loopback —
-	// для webhook он бесполезен (сервер стучится сам в себя).
 	candidates := make([]string, 0, 3)
 	if host != "" && !isLoopbackHost(host) {
 		candidates = append(candidates, net.JoinHostPort(host, port))

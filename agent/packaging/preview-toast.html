@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>Превью тоста — Сервис уведомлений</title>
+  <style>
+    @font-face {
+      font-family: HeliosCond;
+      src: url("fonts/HeliosCond-Regular.ttf") format("truetype");
+      font-weight: 400;
+    }
+    @font-face {
+      font-family: HeliosCond;
+      src: url("fonts/HeliosCond-Bold.ttf") format("truetype");
+      font-weight: 700;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: HeliosCond, sans-serif;
+      background: linear-gradient(160deg, #d7e8f3 0%, #eef3f6 45%, #cfdce6 100%);
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 64px 20px 64px 24px;
+    }
+    /* Скролл на внешней оболочке; flex-end на ней ломает прокрутку. */
+    .stack {
+      width: 348px;
+      height: 380px;
+      overflow-x: hidden;
+      overflow-y: scroll;
+      padding: 4px 2px 4px 0;
+      background: #dce6ed;
+      scrollbar-gutter: stable;
+      scrollbar-width: thin;
+      scrollbar-color: #0079c2 #c5d8e6;
+    }
+    .stack-inner {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 4px;
+    }
+    /* Стили ::-webkit-scrollbar отключают overlay-скролл Windows и делают полосу всегда видимой. */
+    .stack::-webkit-scrollbar {
+      width: 12px;
+      background: #c5d8e6;
+    }
+    .stack::-webkit-scrollbar-track {
+      background: #c5d8e6;
+      border-radius: 0;
+    }
+    .stack::-webkit-scrollbar-thumb {
+      background: #0079c2;
+      border-radius: 6px;
+      border: 2px solid #c5d8e6;
+      min-height: 40px;
+    }
+    .stack::-webkit-scrollbar-thumb:hover {
+      background: #004a77;
+    }
+    .toast {
+      width: 100%;
+      flex: 0 0 auto;
+      background: #fff;
+      border: 1px solid #0079c2;
+      border-radius: 0;
+      overflow: hidden;
+    }
+    .toast.urgent { border-color: #e53935; }
+    .head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: #0079c2;
+      color: #fff;
+    }
+    .toast.urgent .head { background: #e53935; }
+    .status-icon {
+      flex: 0 0 auto;
+      width: 28px;
+      height: 28px;
+      display: block;
+    }
+    .title {
+      margin: 0;
+      flex: 1;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .close {
+      flex: 0 0 auto;
+      width: 28px;
+      height: 28px;
+      border: 1.2px solid rgba(255, 255, 255, 0.9);
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.22);
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .close:hover { background: #e53935; border-color: #fff; }
+    .close svg { display: block; }
+    .content {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .body {
+      margin: 0;
+      color: #5c6b73;
+      font-size: 13px;
+      line-height: 1.35;
+      white-space: pre-wrap;
+    }
+    .open {
+      align-self: flex-start;
+      margin-top: 2px;
+      border: 0;
+      padding: 2px 0;
+      background: transparent;
+      color: #0079c2;
+      font: 700 13px HeliosCond, sans-serif;
+      cursor: pointer;
+    }
+    .toast.urgent .open { color: #e53935; }
+    .open:hover { color: #004a77; }
+    .toast.urgent .open:hover { color: #b71c1c; }
+    .hint {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      max-width: 460px;
+      color: #004a77;
+      font-size: 13px;
+      line-height: 1.4;
+      background: rgba(255,255,255,0.9);
+      border: 1px solid #0079c2;
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .hint code { font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="hint">
+    Стопка справа снизу (высота панели ограничена — полоса прокрутки справа).<br />
+    По умолчанию 6 карточек. Срочное: <code>?urgent=1</code>, число: <code>?count=8</code>
+  </div>
+  <div class="stack" id="stack">
+    <div class="stack-inner" id="stack-inner"></div>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const urgentDefault = params.get("urgent") === "1";
+    const count = Math.max(1, Number(params.get("count") || 6));
+
+    function cardHtml(title, body, urgent) {
+      const bang = urgent ? "#e53935" : "#0079c2";
+      return `
+        <div class="toast${urgent ? " urgent" : ""}">
+          <div class="head">
+            <svg class="status-icon" viewBox="0 0 64 64" aria-hidden="true">
+              <path fill="#fff" d="M32 10 L54.2 52.3 H9.8 Z"/>
+              <rect x="29" y="24" width="6" height="16" rx="2" fill="${bang}"/>
+              <circle cx="32" cy="46" r="3.5" fill="${bang}"/>
+            </svg>
+            <p class="title">${title}</p>
+            <button class="close" type="button" aria-label="Закрыть">
+              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                <path d="M2 2 L10 10 M10 2 L2 10" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+          <div class="content">
+            <p class="body">${body}</p>
+            <button class="open" type="button">Подробности</button>
+          </div>
+        </div>`;
+    }
+
+    const stack = document.getElementById("stack");
+    const inner = document.getElementById("stack-inner");
+    for (let i = 1; i <= count; i++) {
+      const urgent = urgentDefault || i === count;
+      inner.insertAdjacentHTML(
+        "beforeend",
+        cardHtml(
+          urgent ? `Срочное №${i}` : `Уведомление №${i}`,
+          `Текст уведомления ${i}.\nЗакрывается только крестиком.`,
+          urgent
+        )
+      );
+    }
+    stack.scrollTop = stack.scrollHeight;
+    stack.addEventListener("click", (e) => {
+      const close = e.target.closest(".close");
+      if (close) close.closest(".toast").remove();
+    });
+  </script>
+</body>
+</html>
