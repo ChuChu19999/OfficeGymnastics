@@ -114,9 +114,6 @@ const RegistrationsTable = () => {
       title: 'Последняя активность',
       dataIndex: 'last_seen_at',
       key: 'last_seen_at',
-      sorter: true,
-      sortOrder:
-        table.sortBy === 'last_seen_at' ? (table.sortOrder === 'asc' ? 'ascend' : 'descend') : null,
       width: 170,
       render: (_value, record) => formatDateTime(record.last_seen_at),
     },

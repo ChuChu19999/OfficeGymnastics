@@ -3,11 +3,11 @@ import { Button, Spin } from 'antd';
 import { devLoginBlock } from '@/shared/lib/auth';
 import { extractErrorMessage } from '@/shared/lib/errors';
 import { notify } from '@/shared/lib/notify';
-import { authApi } from '../../api/auth';
+import { authApi, type CurrentUserInfo } from '../../api/auth';
 import './DevAuthGate.css';
 
 interface DevAuthGateProps {
-  onSuccess: () => void;
+  onSuccess: (me: CurrentUserInfo) => void;
 }
 
 const DEV_DEFAULTS = {
@@ -43,9 +43,9 @@ const DevAuthGate = ({ onSuccess }: DevAuthGateProps) => {
         roles: [...DEV_DEFAULTS.roles],
       });
       // Сразу проверяем, что cookie сессии реально доезжает на /me.
-      await authApi.getMe();
+      const me = await authApi.getMe();
       devLoginBlock.clear();
-      onSuccessRef.current();
+      onSuccessRef.current(me);
     } catch (error: unknown) {
       devLoginBlock.block();
       const message = extractErrorMessage(

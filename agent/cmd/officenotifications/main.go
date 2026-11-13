@@ -242,9 +242,12 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 	}
 	onClosed := func() {
 		endHold()
-		if ackErr := client.Ack([]string{item.DeliveryID}); ackErr != nil {
-			fmt.Printf("ack on close %s: %v\n", item.DeliveryID, ackErr)
-		}
+		// Ack в фоне: HTTP не должен тормозить закрытие окна.
+		go func(deliveryID string) {
+			if ackErr := client.Ack([]string{deliveryID}); ackErr != nil {
+				fmt.Printf("ack on close %s: %v\n", deliveryID, ackErr)
+			}
+		}(item.DeliveryID)
 	}
 	if err := sender.Show(notify.ShowParams{
 		Title:    title,

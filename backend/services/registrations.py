@@ -16,6 +16,8 @@ from services.hr_employees import (
     normalize_ad_login,
 )
 
+_DEFAULT_SORT_BY = "last_seen_at"
+
 _SORTABLE_FIELDS = frozenset(
     {
         "employee_full_name",
@@ -24,7 +26,6 @@ _SORTABLE_FIELDS = frozenset(
         "employee_division",
         "hostname",
         "callback_base_url",
-        "last_seen_at",
         "created_at",
         "is_active",
     }
@@ -117,7 +118,7 @@ async def list_registrations(
     employee_full_name: str | None = None,
     employee_department: str | None = None,
     employee_division: str | None = None,
-    sort_by: str = "last_seen_at",
+    sort_by: str = _DEFAULT_SORT_BY,
     sort_order: str = "desc",
 ) -> RegistrationListResponse:
     """Список регистраций с HR-обогащением, фильтрами и серверной пагинацией."""
@@ -142,7 +143,7 @@ async def list_registrations(
             and _matches_text(item.employee_division, employee_division)
         ]
 
-    field = sort_by if sort_by in _SORTABLE_FIELDS else "last_seen_at"
+    field = sort_by if sort_by in _SORTABLE_FIELDS else _DEFAULT_SORT_BY
     reverse = sort_order.lower() != "asc"
     items.sort(key=lambda item: _sort_key(item, field), reverse=reverse)
 

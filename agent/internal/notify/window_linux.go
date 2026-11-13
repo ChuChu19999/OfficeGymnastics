@@ -34,9 +34,11 @@ func ogGoToastClosed(id unsafe.Pointer) {
 	delete(cbs, key)
 	delete(handles, key)
 	cbMu.Unlock()
-	if fn != nil {
-		fn()
+	if fn == nil {
+		return
 	}
+	// Нельзя блокировать GTK main loop: OnClosed делает HTTP Ack (таймаут до 15с).
+	go fn()
 }
 
 // InitGUI готовит GTK. Вызывать один раз до MainLoop/Show.

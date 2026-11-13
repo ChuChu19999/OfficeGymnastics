@@ -18,7 +18,7 @@ export const ScheduleFormFields = () => {
           placeholder="Без расписания"
 
           options={[
-            { value: 'fixed_times', label: 'Фиксированные времена' },
+            { value: 'fixed_times', label: 'Фиксированное время' },
             { value: 'interval', label: 'Интервал' },
           ]}
         />

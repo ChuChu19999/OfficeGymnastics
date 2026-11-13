@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isLocalDev } from '@/shared/config';
 import { clearLoginRedirectGuard, hasLoginRedirectGuard, redirectToLogin } from '@/shared/lib/auth';
-import { authApi } from '../api/auth';
+import { authApi, type CurrentUserInfo } from '../api/auth';
 import { authKeys } from '../api/authKeys';
 import { setupAuthInterceptors } from './setupAuthInterceptors';
 
@@ -13,7 +13,7 @@ interface UseAuthBootstrapReturn {
   needsDevLogin: boolean;
   accessDenied: boolean;
   username: string;
-  markDevLoginDone: () => void;
+  markDevLoginDone: (me?: CurrentUserInfo) => void;
   retryLogin: () => void;
 }
 
@@ -26,6 +26,7 @@ const responseStatus = (error: unknown): number | undefined => {
 
 /** Готовность auth: везде BFF cookie-сессия; в DEV без сессии — DevAuthGate. */
 export const useAuthBootstrap = (): UseAuthBootstrapReturn => {
+  const queryClient = useQueryClient();
   const [devLoginRequired, setDevLoginRequired] = useState(false);
   const [prodRedirectStarted, setProdRedirectStarted] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
@@ -72,10 +73,12 @@ export const useAuthBootstrap = (): UseAuthBootstrapReturn => {
     setProdRedirectStarted(false);
   }, [userQuery.isSuccess, userQuery.isError, userQuery.error]);
 
-  const markDevLoginDone = () => {
-    // /me уже успешен внутри DevAuthGate — только снимаем gate и подтягиваем кэш.
+  const markDevLoginDone = (me?: CurrentUserInfo) => {
+    // /me уже успешен внутри DevAuthGate — кладём в кэш, без второго полноэкранного лоадера.
+    if (me) {
+      queryClient.setQueryData(authKeys.me(), me);
+    }
     setDevLoginRequired(false);
-    void userQuery.refetch();
   };
 
   const retryLogin = () => {
@@ -89,10 +92,10 @@ export const useAuthBootstrap = (): UseAuthBootstrapReturn => {
     prodRedirectStarted ||
     (!isLocalDev && !accessDenied && userQuery.isError && responseStatus(userQuery.error) === 401);
 
+  // isLoading (v5) = первый запрос без данных. isFetching на фоне не трогаем UI:
+  // иначе refetch /me размонтирует приложение и снова крутит LoadingPage ~2с.
   const isReady =
-    !waitingProdRedirect &&
-    !accessDenied &&
-    (devLoginRequired || (!userQuery.isLoading && !userQuery.isFetching));
+    !waitingProdRedirect && !accessDenied && (devLoginRequired || !userQuery.isLoading);
 
   return {
     isReady,

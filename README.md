@@ -1,6 +1,8 @@
 # Office Notifications
 
-Система управления desktop-уведомлениями для рабочих мест на **Astra Linux (Fly)**.
+Система управления desktop-уведомлениями для рабочих мест на **Astra Linux**.
+Агент показывает **нативное GTK-окно** (цвета Газпром): без Fly / `notify-send`, без браузера в агенте и без внешних Go-зависимостей с GitHub.
+Вложение агент **не скачивает и не сохраняет на ПК** — только кнопка «Подробности» (изображение или HTML) по клику пользователя.
 
 ## Содержание
 
@@ -44,7 +46,7 @@
 
 | Режим | Когда | Как |
 |-------|--------|-----|
-| По расписанию | Фиксированные времена или интервал | Сервер раз в минуту проверяет слоты и рассылает уведомления |
+| По расписанию | Фиксированное время или интервал | Сервер раз в минуту проверяет слоты и рассылает уведомления |
 | Срочно | Ручной broadcast | `POST /api/v1/broadcasts` с `kind_code` — сразу всем онлайн-ПК |
 
 Если ПК был выключен, недоставленное придет в `pending` при следующей регистрации. Срок хранения задается `PENDING_DELIVERY_TTL_HOURS`.
@@ -56,8 +58,8 @@
 | Таблица | Смысл |
 |--------|--------|
 | `notification_kinds` | Вид уведомления: `office_gymnastics`, `rocket_alert` и т.п. |
-| `notification_payloads` | Уведомление (заголовок, текст, опционально изображение) |
-| `notification_files` | Файлы изображений |
+| `notification_payloads` | Уведомление (заголовок, текст, опционально вложение) |
+| `notification_files` | Вложения: PNG/JPEG/WebP или HTML |
 | `notification_schedules` | Расписание: `fixed_times` или `interval` |
 | `notification_exclusions` | Кому / на каких ПК не слать |
 | `notification_deliveries` | Журнал доставок и подтверждение показа |
@@ -91,7 +93,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/broadcasts \
 
 Чтобы посмотреть предварительно уведомление:
 
-1. Создайте уведомление (`POST /payloads`), при необходимости загрузите изображение.
+1. Создайте уведомление (`POST /payloads`), при необходимости загрузите PNG/JPEG/WebP или HTML.
 2. Откройте в новой вкладке:
 
 ```
@@ -117,14 +119,19 @@ npm run fix
 
 - `api_base_url` — адрес backend
 - `agent_token` — тот же, что `AGENT_SHARED_TOKEN` на сервере
-- `listen_port`, `kinds`, `expire_seconds` (`0` — висит до закрытия)
+- `listen_port`, `kinds`
+- окно закрывается только крестиком (автоскрытие по таймеру не используется; `expire_seconds` в конфиге оставлен для совместимости)
 
 По умолчанию агент работает как демон: поднимает HTTP-приемник и регистрируется на сервере при старте, затем раз в `reregister_every_seconds` (чтобы обновить IP). После `dpkg -i` агент сразу стартует в уже открытых графических сессиях; при следующих входах — через `/etc/xdg/autostart`.
 
 ### Сборка и установка агента
 
+Сборка агента — на Linux/Astra с **Go 1.22**, `libgtk-3-dev`, `libfontconfig1-dev` и `pkg-config` (CGO). Внешние модули с GitHub не нужны.
+Шрифт окна — HeliosCond (TTF в `agent/packaging/fonts/`, ставится в `/usr/share/officenotifications/fonts/`).
+
 ```bash
 cd agent
+sudo apt-get install -y libgtk-3-dev pkg-config   # или аналог в Astra
 chmod +x build.sh
 ./build.sh
 sudo dpkg -i packages/officenotifications_1.0.0_amd64.deb

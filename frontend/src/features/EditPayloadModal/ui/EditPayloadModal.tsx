@@ -47,11 +47,12 @@ const EditPayloadModal = ({ open, payload, onClose, onSuccess }: EditPayloadModa
         >
           <InputText rows={4} />
         </Form.Item>
-        <Form.Item label="Изображение">
+        <Form.Item label="Вложение">
           <PayloadImageField
             file={modal.imageFile}
             onFileChange={modal.setImageFile}
             existingImageUrl={modal.existingImageUrl}
+            existingContentType={modal.existingContentType}
             keepExistingImage={modal.keepExistingImage}
             onDetachExisting={modal.detachExistingImage}
           />

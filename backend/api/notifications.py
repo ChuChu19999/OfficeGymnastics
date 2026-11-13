@@ -127,7 +127,7 @@ async def list_payloads(
     "/payloads",
     response_model=PayloadResponse,
     summary="Добавить уведомление",
-    description="Заголовок и текст уведомления для вида. Изображение можно добавить отдельным запросом ниже.",
+    description="Заголовок и текст уведомления для вида. Вложение (изображение или HTML) — отдельным запросом ниже.",
 )
 @IsAuthenticated
 async def create_payload(body: PayloadCreate, db: DbSession) -> PayloadResponse:
@@ -137,14 +137,17 @@ async def create_payload(body: PayloadCreate, db: DbSession) -> PayloadResponse:
 @payloads_router.post(
     "/payloads/{payload_id}/image",
     response_model=PayloadResponse,
-    summary="Прикрепить изображение к уведомлению",
-    description="Загрузите файл PNG, JPEG или WebP. Сначала создайте уведомление.",
+    summary="Прикрепить вложение к уведомлению",
+    description=(
+        "Загрузите PNG, JPEG, WebP или HTML (со встроенными CSS и script). "
+        "Файл откроется по кнопке «Подробности» в агенте. Сначала создайте уведомление."
+    ),
 )
 @IsAuthenticated
 async def upload_payload_image(
     payload_id: UUID,
     db: DbSession,
-    file: Annotated[UploadFile, File(description="Изображение PNG, JPEG или WebP")],
+    file: Annotated[UploadFile, File(description="PNG, JPEG, WebP или HTML")],
 ) -> PayloadResponse:
     content = await file.read()
     return await svc.set_payload_image(
@@ -159,8 +162,8 @@ async def upload_payload_image(
 @payloads_router.delete(
     "/payloads/{payload_id}/image",
     response_model=PayloadResponse,
-    summary="Открепить изображение от уведомления",
-    description="Удаляет привязанный файл изображения. Само уведомление остаётся.",
+    summary="Открепить вложение от уведомления",
+    description="Удаляет привязанный файл (изображение или HTML). Само уведомление остаётся.",
 )
 @IsAuthenticated
 async def delete_payload_image(payload_id: UUID, db: DbSession) -> PayloadResponse:
@@ -182,7 +185,7 @@ async def update_payload(payload_id: UUID, body: PayloadUpdate, db: DbSession) -
     "/payloads/{payload_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Удалить уведомление",
-    description="Физически удаляет уведомление и связанный файл изображения, если он был.",
+    description="Физически удаляет уведомление и связанное вложение, если оно было.",
 )
 @IsAuthenticated
 async def delete_payload(payload_id: UUID, db: DbSession) -> None:
@@ -194,10 +197,9 @@ async def delete_payload(payload_id: UUID, db: DbSession) -> None:
     response_class=HTMLResponse,
     summary="Предпросмотр уведомления",
     description=(
-        "Показывает макет всплывающего окна: заголовок, текст уведомления и изображение. "
-        "В Swagger: укажите id уведомления → Try it out → Execute. "
-        "Чтобы увидеть нормальную страницу, откройте Request URL ответа в новой вкладке браузера "
-        "(или перейдите по preview_url из ответа GET/POST payloads)."
+        "Макет окна агента (заголовок, текст, «Подробности») и блок вложения "
+        "(картинка или HTML со script/CSS). "
+        "Откройте Request URL / preview_url в новой вкладке браузера."
     ),
     responses={200: {"content": {"text/html": {}}}},
     dependencies=[Depends(verify_token_or_login_redirect)],
@@ -210,13 +212,20 @@ async def preview_payload(payload_id: UUID, request: Request, db: DbSession) -> 
 
 @payloads_router.get(
     "/payloads/{payload_id}/image",
-    summary="Изображение уведомления",
+    summary="Вложение уведомления",
     description=(
-        "Изображение для предпросмотра и ссылки из desktop-уведомления. "
-        "Без BFF-сессии браузер уходит на OIDC login и возвращается сюда."
+        "Файл для «Подробности» в агенте и предпросмотра: изображение или HTML "
+        "(text/html, script и CSS внутри страницы работают). "
+        "Отдаётся inline, без attachment. Без BFF-сессии — редирект на OIDC login."
     ),
     responses={
-        200: {"content": {"image/*": {}, "application/octet-stream": {}}},
+        200: {
+            "content": {
+                "image/*": {},
+                "text/html": {},
+                "application/octet-stream": {},
+            }
+        },
         302: {"description": "Редирект на /api/v1/auth/login"},
     },
     dependencies=[Depends(verify_token_or_login_redirect)],
@@ -413,7 +422,8 @@ async def list_registrations(
         Query(
             description=(
                 "Поле сортировки: employee_full_name, username, employee_department, "
-                "employee_division, hostname, callback_base_url, last_seen_at, created_at, is_active"
+                "employee_division, hostname, callback_base_url, created_at, is_active. "
+                "Иное / пустое — last_seen_at (дефолт списка)."
             )
         ),
     ] = "last_seen_at",

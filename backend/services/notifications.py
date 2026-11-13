@@ -43,6 +43,7 @@ from schemas.notifications import (
 )
 from services.fanout_guard import run_fanout_exclusive
 from utils.notification_preview_html import build_payload_preview_html
+from utils.payload_file_types import normalize_payload_attachment
 
 
 def now_local() -> datetime:
@@ -246,25 +247,30 @@ async def build_payload_preview_page(
     *,
     access_token: str | None = None,
 ) -> str:
-    """Собрать HTML-страницу предпросмотр уведомления."""
+    """Собрать HTML-страницу предпросмотра уведомления."""
     payload = await require_payload_by_id(db, payload_id)
-    image_url = None
+    file_url = None
+    file_content_type = None
     if payload.file_id is not None:
-        image_url = f"/api/v1/payloads/{payload.id}/image"
+        # Относительно /preview: абсолютный /api/... на проде теряет /officegym → 404.
+        file_url = "image"
         if access_token:
-            image_url = f"{image_url}?access_token={quote(access_token, safe='')}"
+            file_url = f"image?access_token={quote(access_token, safe='')}"
+        if payload.file is not None:
+            file_content_type = payload.file.content_type
     return build_payload_preview_html(
         title=payload.title,
         body=payload.body,
-        image_url=image_url,
+        file_url=file_url,
+        file_content_type=file_content_type,
     )
 
 
 async def get_payload_image_content(db: AsyncSession, payload_id: UUID) -> tuple[bytes, str]:
-    """Вернуть байты изображения уведомления или NotFoundError."""
+    """Вернуть байты вложения уведомления (изображение или HTML) или NotFoundError."""
     payload = await require_payload_by_id(db, payload_id)
     if payload.file_id is None:
-        raise NotFoundError("У этого уведомления нет изображения")
+        raise NotFoundError("У этого уведомления нет вложения")
     return await get_file_content(db, payload.file_id)
 
 
@@ -339,10 +345,18 @@ async def set_payload_image(
     payload = await require_payload_by_id(db, payload_id)
     if not content:
         raise DomainValidationError("Пустой файл")
+    try:
+        normalized_type = normalize_payload_attachment(
+            content=content,
+            content_type=content_type,
+            original_name=original_name,
+        )
+    except ValueError as exc:
+        raise DomainValidationError(str(exc)) from exc
     old_file_id = payload.file_id
     file_entity = NotificationFile(
         content=content,
-        content_type=content_type or "application/octet-stream",
+        content_type=normalized_type,
         checksum=hashlib.sha256(content).hexdigest(),
         original_name=original_name,
     )
@@ -358,7 +372,7 @@ async def set_payload_image(
 
 
 async def clear_payload_image(db: AsyncSession, payload_id: UUID) -> PayloadResponse:
-    """Открепить изображение от уведомления и удалить файл."""
+    """Открепить вложение от уведомления и удалить файл."""
     payload = await require_payload_by_id(db, payload_id)
     old_file_id = payload.file_id
     if old_file_id is None:

@@ -74,7 +74,7 @@ const CreatePayloadModal = ({
         >
           <InputText rows={4} />
         </Form.Item>
-        <Form.Item label="Изображение">
+        <Form.Item label="Вложение">
           <PayloadImageField file={modal.imageFile} onFileChange={modal.setImageFile} />
         </Form.Item>
         <Form.Item name="is_active" label="Активно" valuePropName="checked">

@@ -120,6 +120,7 @@ export const useEditPayloadModal = ({
     setImageFile,
     keepExistingImage,
     existingImageUrl,
+    existingContentType: payload?.file_content_type ?? null,
     detachExistingImage: () => {
       setKeepExistingImage(false);
       setImageFile(null);

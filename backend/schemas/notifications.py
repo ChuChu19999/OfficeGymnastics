@@ -139,19 +139,19 @@ class PayloadResponse(BaseModel):
         description="Идентификатор уведомления. Нужен, чтобы загрузить изображение или выбрать в рассылке."
     )
     kind_id: UUID = Field(description="К какому виду привязано уведомление.")
-    file_id: UUID | None = Field(description="Идентификатор изображения, если его загрузили. Иначе пусто.")
+    file_id: UUID | None = Field(description="Идентификатор вложения, если его загрузили. Иначе пусто.")
     title: str = Field(description="Заголовок на экране.")
     body: str = Field(description="Текст уведомления на экране.")
     file_content_type: str | None = Field(
-        description="Тип файла изображения, например image/png. Пусто, если изображения нет."
+        description="MIME вложения, например image/png или text/html. Пусто, если файла нет."
     )
     file_checksum: str | None = Field(
-        description="Контрольная сумма изображения — чтобы программа на ПК не качала одно и то же повторно."
+        description="Контрольная сумма вложения — чтобы агент не качал одно и то же повторно."
     )
-    has_file: bool = Field(default=False, description="Есть ли изображение у этого уведомления.")
+    has_file: bool = Field(default=False, description="Есть ли вложение у этого уведомления.")
     is_active: bool = Field(description="Активно ли уведомление.")
     preview_url: str = Field(
-        description="Ссылка на предпросмотр в браузере. Откройте в новой вкладке, чтобы увидеть, как выглядит уведомление.",
+        description="Ссылка на предпросмотр в браузере (макет тоста и вложение).",
     )
     created_at: datetime = Field(description="Когда создали.")
     updated_at: datetime = Field(description="Когда меняли последний раз.")

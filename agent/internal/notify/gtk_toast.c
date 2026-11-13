@@ -424,6 +424,17 @@ static void host_scroll_to_bottom(void) {
 	gtk_adjustment_set_value(adj, upper > page ? upper - page : 0);
 }
 
+/* Высота карточки по ширине стопки: без for_width label wrap даёт заниженную высоту. */
+static gint card_preferred_height(GtkWidget *card) {
+	gint nat = 0;
+	const gint width = k_stack_width - 10;
+	gtk_widget_get_preferred_height_for_width(card, width, NULL, &nat);
+	if (nat <= 0) {
+		gtk_widget_get_preferred_height(card, NULL, &nat);
+	}
+	return nat > 0 ? nat : 0;
+}
+
 /* Высота по карточкам, не по allocation viewport — иначе после закрытий nat «залипает» на 55%. */
 static gint list_content_height(GtkWidget *list) {
 	if (list == NULL) {
@@ -438,12 +449,7 @@ static gint list_content_height(GtkWidget *list) {
 		if (!gtk_widget_get_visible(child)) {
 			continue;
 		}
-		gint nat = 0;
-		gtk_widget_get_preferred_height(child, NULL, &nat);
-		if (nat < 0) {
-			nat = 0;
-		}
-		total += nat;
+		total += card_preferred_height(child);
 		visible++;
 	}
 	g_list_free(children);
@@ -617,8 +623,8 @@ static GtkWidget *build_card(OgToastRequest *req, OgToastCard *state) {
 	GtkWidget *content_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
 	gtk_widget_set_margin_start(content_box, 12);
 	gtk_widget_set_margin_end(content_box, 12);
-	gtk_widget_set_margin_top(content_box, 10);
-	gtk_widget_set_margin_bottom(content_box, 12);
+	gtk_widget_set_margin_top(content_box, 0);
+	gtk_widget_set_margin_bottom(content_box, 0);
 	gtk_container_add(GTK_CONTAINER(content), content_box);
 
 	const char *body_text = (req->body != NULL && req->body[0] != '\0') ? req->body : "—";
@@ -631,6 +637,12 @@ static GtkWidget *build_card(OgToastRequest *req, OgToastCard *state) {
 	gtk_widget_set_halign(body, GTK_ALIGN_FILL);
 	set_fg(body, 92.0 / 255.0, 107.0 / 255.0, 115.0 / 255.0);
 	set_font(body, "HeliosCond", 13, 0);
+
+	/* Верх/низ content симметрично через spacer — margin в scrolled window обрезается. */
+	GtkWidget *pad_top = gtk_event_box_new();
+	gtk_widget_set_size_request(pad_top, -1, 10);
+	set_bg(pad_top, 1.0, 1.0, 1.0);
+	gtk_box_pack_start(GTK_BOX(content_box), pad_top, FALSE, FALSE, 0);
 	gtk_box_pack_start(GTK_BOX(content_box), body, FALSE, FALSE, 0);
 
 	if (state->open_url != NULL && state->open_url[0] != '\0') {
@@ -648,6 +660,11 @@ static GtkWidget *build_card(OgToastRequest *req, OgToastCard *state) {
 		g_signal_connect(open_btn, "clicked", G_CALLBACK(on_open_clicked), state);
 		gtk_box_pack_start(GTK_BOX(content_box), open_btn, FALSE, FALSE, 0);
 	}
+
+	GtkWidget *pad_bottom = gtk_event_box_new();
+	gtk_widget_set_size_request(pad_bottom, -1, 10);
+	set_bg(pad_bottom, 1.0, 1.0, 1.0);
+	gtk_box_pack_start(GTK_BOX(content_box), pad_bottom, FALSE, FALSE, 0);
 
 	gtk_box_pack_start(GTK_BOX(root_box), head, FALSE, FALSE, 0);
 	gtk_box_pack_start(GTK_BOX(root_box), content, FALSE, FALSE, 0);
