@@ -260,8 +260,8 @@ async def get_registration_by_user_host(
 
 
 async def list_active_registrations(db: AsyncSession) -> list[AgentRegistration]:
-    """Вернуть все активные регистрации агентов."""
-    query = select(AgentRegistration)
+    """Вернуть регистрации, которым можно слать уведомления (не удалены и не заблокированы)."""
+    query = select(AgentRegistration).where(AgentRegistration.is_disabled.is_(False))
     query = filter_not_deleted(query, AgentRegistration.deleted_at)
     query = query.order_by(AgentRegistration.last_seen_at.desc())
     return await execute_scalars_all(db, query)
@@ -302,9 +302,9 @@ def _apply_registration_db_filters(
     if callback_base_url:
         query = query.where(AgentRegistration.callback_base_url.ilike(f"%{callback_base_url.strip()}%"))
     if is_active is True:
-        query = filter_not_deleted(query, AgentRegistration.deleted_at)
+        query = query.where(AgentRegistration.is_disabled.is_(False))
     elif is_active is False:
-        query = query.where(AgentRegistration.deleted_at.is_not(None))
+        query = query.where(AgentRegistration.is_disabled.is_(True))
     return query
 
 

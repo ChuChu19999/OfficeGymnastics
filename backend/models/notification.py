@@ -192,3 +192,5 @@ class AgentRegistration(BaseModel):
     callback_base_url: Mapped[str] = mapped_column(String(512), nullable=False)
     kinds: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, default=list)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
+    # Ручная блокировка из UI.
+    is_disabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

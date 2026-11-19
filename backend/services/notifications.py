@@ -563,6 +563,7 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
         entity = await repo.create_registration(db, entity)
     else:
         # После dpkg старый процесс мог успеть soft_delete — оживляем ту же строку.
+        # is_disabled не трогаем: ручная блокировка из UI переживает register.
         existing.deleted_at = None
         existing.callback_base_url = callback
         existing.kinds = kinds
@@ -572,23 +573,28 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
         entity = existing
 
     await ack_expired_open_deliveries(db, now=now)
-    # Pending за PENDING_DELIVERY_TTL_HOURS — иначе при reregister=5 мин и авто-ack=5 мин
-    # агент без webhook почти никогда ничего не заберёт.
-    pending_hours = max(1, int(settings.PENDING_DELIVERY_TTL_HOURS))
-    since = now - timedelta(hours=pending_hours)
-    pending_rows = await repo.list_pending_deliveries_for_agent(
-        db,
-        username=entity.username,
-        hostname=entity.hostname,
-        since=since,
-    )
     pending_items: list[AgentDeliveryItem] = []
-    for row in pending_rows:
-        if row.kind is None or row.payload is None:
-            continue
-        if not _agent_interested(entity, row.kind.code):
-            continue
-        pending_items.append(_delivery_item(kind=row.kind, payload=row.payload, delivery=row))
+    if not entity.is_disabled:
+        # Pending за PENDING_DELIVERY_TTL_HOURS — иначе при reregister=5 мин и авто-ack=5 мин
+        # агент без webhook почти никогда ничего не заберёт.
+        pending_hours = max(1, int(settings.PENDING_DELIVERY_TTL_HOURS))
+        since = now - timedelta(hours=pending_hours)
+        pending_rows = await repo.list_pending_deliveries_for_agent(
+            db,
+            username=entity.username,
+            hostname=entity.hostname,
+            since=since,
+        )
+        for row in pending_rows:
+            if row.kind is None or row.payload is None:
+                continue
+            if row.kind.deleted_at is not None or not row.kind.is_active:
+                continue
+            if row.payload.deleted_at is not None or not row.payload.is_active:
+                continue
+            if not _agent_interested(entity, row.kind.code):
+                continue
+            pending_items.append(_delivery_item(kind=row.kind, payload=row.payload, delivery=row))
     logger.info("agent register: hostname={}", entity.hostname)
     return AgentRegisterResponse(
         id=entity.id,

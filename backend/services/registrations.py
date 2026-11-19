@@ -1,7 +1,7 @@
 from __future__ import annotations
 from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
-from core.exceptions import ConflictError, NotFoundError
+from core.exceptions import NotFoundError
 from models.notification import AgentRegistration
 from repositories import notifications as repo
 from repositories.base import flush_entity, refresh_entity
@@ -76,7 +76,7 @@ def _to_response(
         callback_base_url=entity.callback_base_url,
         last_seen_at=entity.last_seen_at,
         created_at=entity.created_at,
-        is_active=entity.deleted_at is None,
+        is_active=not entity.is_disabled,
         employee_full_name=info.full_name,
         employee_department=info.department,
         employee_division=info.division,
@@ -163,22 +163,9 @@ async def update_registration(
     registration_id: UUID,
     data: RegistrationUpdate,
 ) -> RegistrationResponse:
-    """Изменить только активность регистрации (soft-delete / восстановление)."""
+    """Изменить ручную блокировку регистрации (is_disabled); register агента её не снимает."""
     entity = await require_registration_by_id(db, registration_id, include_deleted=True)
-
-    if data.is_active:
-        conflict = await repo.get_registration_by_user_host(
-            db,
-            username=entity.username,
-            hostname=entity.hostname,
-            include_deleted=False,
-        )
-        if conflict is not None and conflict.id != entity.id:
-            raise ConflictError("Уже есть активная регистрация с тем же username и hostname")
-        entity.deleted_at = None
-    elif entity.deleted_at is None:
-        entity.soft_delete()
-
+    entity.is_disabled = not data.is_active
     await flush_entity(db)
     await refresh_entity(db, entity)
     directory = await get_employees_directory_by_logins([entity.username])

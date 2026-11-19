@@ -490,7 +490,9 @@ class HealthResponse(BaseModel):
 
 
 class RegistrationUpdate(BaseModel):
-    is_active: bool = Field(description="Активна ли регистрация (deleted_at IS NULL).")
+    is_active: bool = Field(
+        description="Разрешена ли доставка: False — ручная блокировка (is_disabled), register агента её не снимает."
+    )
 
 
 class RegistrationResponse(BaseModel):
@@ -500,7 +502,9 @@ class RegistrationResponse(BaseModel):
     callback_base_url: str = Field(description="Адрес callback (IP/URL агента).")
     last_seen_at: datetime = Field(description="Последняя активность агента.")
     created_at: datetime = Field(description="Когда запись добавлена.")
-    is_active: bool = Field(description="Активна ли регистрация.")
+    is_active: bool = Field(
+        description="Разрешена ли доставка (не заблокирована вручную). Не зависит от soft-delete агента."
+    )
     employee_full_name: str = Field(description="ФИО из HR или статус (уволен / неизвестен).")
     employee_department: str | None = Field(description="Подразделение из HR.")
     employee_division: str | None = Field(description="Отдел из HR.")

@@ -449,7 +449,9 @@ async def list_registrations(
     "/registrations/{registration_id}",
     response_model=RegistrationResponse,
     summary="Изменить активность регистрации",
-    description="Единственное редактируемое поле: is_active (soft-delete / восстановление).",
+    description=(
+        "Единственное редактируемое поле: is_active. False — ручная блокировка (не снимается при register агента)."
+    ),
 )
 @IsAuthenticated
 async def update_registration(
