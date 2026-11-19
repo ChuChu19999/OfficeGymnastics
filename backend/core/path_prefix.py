@@ -17,13 +17,15 @@ class StripPublicPathPrefixMiddleware:
         if scope["type"] in ("http", "websocket"):
             path = scope.get("path") or ""
             prefix = self.prefix
-            changed = False
+            stripped = ""
             while path == prefix or path.startswith(f"{prefix}/"):
                 path = path[len(prefix) :] or "/"
-                changed = True
-            if changed:
+                stripped += prefix
+            if stripped:
                 # raw_path тоже: иначе StaticFiles/Mount смотрят старый путь → 404 на /assets.
+                # root_path нужен для абсолютных ссылок (Swagger UI и т.п.).
                 scope = dict(scope)
                 scope["path"] = path
                 scope["raw_path"] = path.encode("ascii", errors="ignore")
+                scope["root_path"] = f"{scope.get('root_path') or ''}{stripped}"
         await self.app(scope, receive, send)

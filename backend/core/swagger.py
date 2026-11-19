@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 from core.logger import logger
+from core.path_prefix import PUBLIC_PATH_PREFIX
 from core.responses import OrjsonJSONResponse
 
 try:
@@ -20,7 +21,9 @@ def _public_prefix(request: Request) -> str:
     """Префикс за прокси (/officegym) для ссылок Swagger после strip на HAProxy."""
     forwarded = (request.headers.get("x-forwarded-prefix") or "").rstrip("/")
     root = str(request.scope.get("root_path") or "").rstrip("/")
-    return forwarded or root
+    # StripPublicPathPrefixMiddleware снимает /officegym и часто не оставляет root_path;
+    # HAProxy тоже не всегда шлёт x-forwarded-prefix — без fallback JS/CSS идут на /static → 404.
+    return forwarded or root or PUBLIC_PATH_PREFIX.rstrip("/")
 
 
 def get_swagger_ui_html_local(

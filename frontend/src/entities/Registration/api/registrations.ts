@@ -48,6 +48,12 @@ export const registrationsApi = {
     });
     return response.data;
   },
+  search: async (searchFio: string): Promise<Registration[]> => {
+    const response = await axiosInstance.get<Registration[]>('/api/v1/registrations/search', {
+      params: { search_fio: searchFio },
+    });
+    return response.data;
+  },
   update: async (id: string, data: RegistrationUpdate): Promise<Registration> => {
     const response = await axiosInstance.patch<Registration>(`/api/v1/registrations/${id}`, data);
     return response.data;

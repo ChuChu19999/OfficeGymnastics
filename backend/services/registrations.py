@@ -106,11 +106,9 @@ def _sort_key(item: RegistrationResponse, sort_by: str):
     return (0, str(value))
 
 
-async def list_registrations(
+async def _collect_registration_items(
     db: AsyncSession,
     *,
-    page: int = 1,
-    page_size: int = 20,
     username: str | None = None,
     hostname: str | None = None,
     callback_base_url: str | None = None,
@@ -120,10 +118,8 @@ async def list_registrations(
     employee_division: str | None = None,
     sort_by: str = _DEFAULT_SORT_BY,
     sort_order: str = "desc",
-) -> RegistrationListResponse:
-    """Список регистраций с HR-обогащением, фильтрами и серверной пагинацией."""
-    safe_page = max(page, 1)
-    safe_size = min(max(page_size, 1), 100)
+) -> list[RegistrationResponse]:
+    """Собрать регистрации с HR-обогащением, фильтрами и сортировкой (без пагинации)."""
     rows = await repo.list_registrations(
         db,
         username=username,
@@ -146,7 +142,39 @@ async def list_registrations(
     field = sort_by if sort_by in _SORTABLE_FIELDS else _DEFAULT_SORT_BY
     reverse = sort_order.lower() != "asc"
     items.sort(key=lambda item: _sort_key(item, field), reverse=reverse)
+    return items
 
+
+async def list_registrations(
+    db: AsyncSession,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+    username: str | None = None,
+    hostname: str | None = None,
+    callback_base_url: str | None = None,
+    is_active: bool | None = None,
+    employee_full_name: str | None = None,
+    employee_department: str | None = None,
+    employee_division: str | None = None,
+    sort_by: str = _DEFAULT_SORT_BY,
+    sort_order: str = "desc",
+) -> RegistrationListResponse:
+    """Список регистраций с HR-обогащением, фильтрами и серверной пагинацией."""
+    safe_page = max(page, 1)
+    safe_size = min(max(page_size, 1), 100)
+    items = await _collect_registration_items(
+        db,
+        username=username,
+        hostname=hostname,
+        callback_base_url=callback_base_url,
+        is_active=is_active,
+        employee_full_name=employee_full_name,
+        employee_department=employee_department,
+        employee_division=employee_division,
+        sort_by=sort_by,
+        sort_order=sort_order,
+    )
     total = len(items)
     start = (safe_page - 1) * safe_size
     page_items = items[start : start + safe_size]
@@ -155,6 +183,20 @@ async def list_registrations(
         total=total,
         page=safe_page,
         page_size=safe_size,
+    )
+
+
+async def search_registrations(
+    db: AsyncSession,
+    *,
+    search_fio: str,
+) -> list[RegistrationResponse]:
+    """Все регистрации по части ФИО (для пикера исключений, без пагинации)."""
+    return await _collect_registration_items(
+        db,
+        employee_full_name=search_fio.strip(),
+        sort_by="employee_full_name",
+        sort_order="asc",
     )
 
 

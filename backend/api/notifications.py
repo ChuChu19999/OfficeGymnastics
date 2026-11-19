@@ -445,6 +445,20 @@ async def list_registrations(
     )
 
 
+@registrations_router.get(
+    "/registrations/search",
+    response_model=list[RegistrationResponse],
+    summary="Поиск регистраций по ФИО",
+    description="Пикер исключений. Минимум 3 символа. Все совпадения без пагинации.",
+)
+@IsAuthenticated
+async def search_registrations(
+    db: DbSession,
+    search_fio: Annotated[str, Query(min_length=3, description="Часть ФИО")],
+) -> list[RegistrationResponse]:
+    return await registrations_svc.search_registrations(db, search_fio=search_fio)
+
+
 @registrations_router.patch(
     "/registrations/{registration_id}",
     response_model=RegistrationResponse,
