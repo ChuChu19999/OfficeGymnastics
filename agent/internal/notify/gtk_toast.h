@@ -12,7 +12,7 @@ int og_toast_init(void);
 void og_toast_main(void);
 void og_toast_quit(void);
 
-/* Картинку не качает и на диск не пишет. open_url может быть NULL. */
+/* Показ через WebKitGTK + toast-ui.html. Картинку не качает. open_url может быть NULL. */
 void og_toast_show(
 	const char *title,
 	const char *body,

@@ -35,9 +35,10 @@ export const useAuthBootstrap = (): UseAuthBootstrapReturn => {
     queryKey: authKeys.me(),
     queryFn: () => authApi.getMe(),
     enabled: !devLoginRequired && !prodRedirectStarted && !accessDenied,
-    staleTime: 60 * 1000,
+    staleTime: 5 * 60 * 1000,
     retry: false,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   useEffect(() => {

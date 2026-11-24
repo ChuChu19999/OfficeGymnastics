@@ -5,14 +5,12 @@ from self_check._common import ROOT, iter_py_files
 _WRITE_PREFIXES = ("create_", "update_")
 _REFETCH_NAMES = frozenset(
     {
-        "require_kind_by_id",
         "require_payload_by_id",
         "require_file_by_id",
         "require_schedule_by_id",
         "require_exclusion_by_id",
         "refresh_entity",
         "get_payload_by_id",
-        "get_kind_by_id",
         "get_file_by_id",
         "get_schedule_by_id",
         "get_exclusion_by_id",
@@ -22,7 +20,6 @@ _FLUSH_NAMES = frozenset(
     {
         "flush_entity",
         "add_and_flush",
-        "create_kind",
         "create_payload",
         "create_file",
         "create_schedule",
@@ -83,7 +80,6 @@ def collect_errors() -> list[str]:
                 node,
                 frozenset(
                     {
-                        "create_kind",
                         "create_payload",
                         "create_file",
                         "create_schedule",

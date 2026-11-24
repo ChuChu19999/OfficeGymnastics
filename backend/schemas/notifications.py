@@ -9,85 +9,11 @@ from schemas.common import make_enum_validator
 ScheduleModeField = Annotated[str, make_enum_validator(ScheduleMode)]
 
 
-class KindCreate(BaseModel):
-    model_config = ConfigDict(
-        json_schema_extra={
-            "examples": [
-                {
-                    "code": "office_gymnastics",
-                    "name": "Производственная гимнастика",
-                    "description": "Напоминания о разминке на рабочих местах",
-                    "is_active": True,
-                }
-            ]
-        }
-    )
-
-    code: str = Field(
-        ...,
-        min_length=1,
-        max_length=64,
-        description=(
-            "Код вида латиницей, без пробелов. По нему система и программа на ПК "
-            "понимают, о чём речь. Примеры: office_gymnastics (гимнастика), rocket_alert (ракетная опасность). "
-            "Должно быть уникальным. Потом его уже не меняют."
-        ),
-        examples=["office_gymnastics", "rocket_alert"],
-    )
-    name: str = Field(
-        ...,
-        min_length=1,
-        max_length=255,
-        description="Название вида по-русски. Пример: «Производственная гимнастика».",
-        examples=["Производственная гимнастика"],
-    )
-    description: str | None = Field(
-        default=None,
-        description="Описание для администраторов. На экран сотрудника не показывается. Можно не заполнять.",
-    )
-    is_active: bool = Field(
-        default=True,
-        description="Активен ли вид. Выключенный — сотрудникам не уходит.",
-    )
-
-
-class KindUpdate(BaseModel):
-    name: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=255,
-        description="Новое название. Не передавайте поле, если менять не нужно.",
-    )
-    description: str | None = Field(
-        default=None,
-        description="Новое описание. Не передавайте поле, если менять не нужно.",
-    )
-    is_active: bool | None = Field(
-        default=None,
-        description="Активен ли вид. Не передавайте поле, если менять не нужно.",
-    )
-
-
-class KindResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID = Field(description="Идентификатор вида.")
-    code: str = Field(
-        description="Код вида латиницей (office_gymnastics, rocket_alert). По нему ищут вид в программе на ПК и в срочной рассылке.",
-    )
-    name: str = Field(description="Название вида.")
-    description: str | None = Field(description="Описание. Может быть пустым.")
-    is_active: bool = Field(description="Активен ли вид.")
-    created_at: datetime = Field(description="Дата и время создания.")
-    updated_at: datetime = Field(description="Дата и время последнего изменения.")
-
-
 class PayloadCreate(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
                 {
-                    "kind_id": "11111111-1111-1111-1111-111111111111",
                     "title": "Производственная гимнастика",
                     "body": "Пора сделать производственную гимнастику!",
                     "is_active": True,
@@ -96,7 +22,6 @@ class PayloadCreate(BaseModel):
         }
     )
 
-    kind_id: UUID = Field(description="К какому виду относится уведомление. Берите id из списка видов.")
     title: str = Field(
         ...,
         min_length=1,
@@ -138,7 +63,6 @@ class PayloadResponse(BaseModel):
     id: UUID = Field(
         description="Идентификатор уведомления. Нужен, чтобы загрузить изображение или выбрать в рассылке."
     )
-    kind_id: UUID = Field(description="К какому виду привязано уведомление.")
     file_id: UUID | None = Field(description="Идентификатор вложения, если его загрузили. Иначе пусто.")
     title: str = Field(description="Заголовок на экране.")
     body: str = Field(description="Текст уведомления на экране.")
@@ -270,19 +194,18 @@ class ExclusionCreate(BaseModel):
         json_schema_extra={
             "examples": [
                 {
-                    "kind_id": "11111111-1111-1111-1111-111111111111",
+                    "payload_id": "22222222-2222-2222-2222-222222222222",
                     "username": None,
                     "hostname": None,
                     "reason": "Отпуск",
-                    "is_active": True,
                 }
             ]
         }
     )
 
-    kind_id: UUID | None = Field(
+    payload_id: UUID | None = Field(
         default=None,
-        description="На какой вид не слать. Пусто — не слать все виды.",
+        description="На какое уведомление не слать. Пусто — не слать все уведомления.",
     )
     username: str | None = Field(
         default=None,
@@ -299,16 +222,12 @@ class ExclusionCreate(BaseModel):
         max_length=255,
         description="Причина исключения (для администратора). Сотрудник это не видит.",
     )
-    is_active: bool = Field(
-        default=True,
-        description="Активно ли исключение (действует постоянно).",
-    )
 
 
 class ExclusionUpdate(BaseModel):
-    kind_id: UUID | None = Field(
+    payload_id: UUID | None = Field(
         default=None,
-        description="Новый вид (пустое значение в PATCH не сбрасывает — передайте явно null через JSON null при необходимости).",
+        description="Новое уведомление (пустое значение в PATCH не сбрасывает — передайте явно null).",
     )
     username: str | None = Field(
         default=None,
@@ -325,28 +244,21 @@ class ExclusionUpdate(BaseModel):
         max_length=255,
         description="Новая причина. Не передавайте поле, если менять не нужно.",
     )
-    is_active: bool | None = Field(
-        default=None,
-        description="Активно ли исключение. Не передавайте поле, если менять не нужно.",
-    )
 
 
 class ExclusionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID = Field(description="Идентификатор исключения.")
-    kind_id: UUID | None = Field(description="На какой вид; пусто — на все.")
+    payload_id: UUID | None = Field(description="На какое уведомление; пусто — на все.")
     username: str | None = Field(description="Логин пользователя; пусто — любой.")
     hostname: str | None = Field(description="Имя компьютера; пусто — любой.")
     reason: str | None = Field(description="Причина исключения.")
-    is_active: bool = Field(description="Активно ли исключение.")
     created_at: datetime = Field(description="Когда создали.")
     updated_at: datetime = Field(description="Когда меняли последний раз.")
 
 
 class AgentDeliveryItem(BaseModel):
-    kind_code: str = Field(description="Код вида (как в поле code у вида).")
-    kind_name: str = Field(description="Название вида.")
     delivery_id: UUID = Field(description="Идентификатор этой доставки. Нужен, чтобы подтвердить показ.")
     payload_id: UUID = Field(description="Идентификатор уведомления.")
     title: str = Field(description="Заголовок на экране.")
@@ -370,7 +282,6 @@ class AgentRegisterRequest(BaseModel):
                     "username": "ivanov",
                     "hostname": "ws-ivanov",
                     "callback_base_url": "http://10.20.30.40:9876",
-                    "kinds": ["office_gymnastics"],
                 }
             ]
         }
@@ -394,11 +305,6 @@ class AgentRegisterRequest(BaseModel):
         max_length=512,
         description=("Адрес программы на ПК, куда сервер будет присылать уведомления. Пример: http://10.20.30.40:9876"),
     )
-    kinds: list[str] = Field(
-        default_factory=list,
-        description=("Какие виды принимать (значения code). Пустой список — принимать всё."),
-        examples=[["office_gymnastics", "rocket_alert"]],
-    )
 
 
 class AgentRegisterResponse(BaseModel):
@@ -406,7 +312,6 @@ class AgentRegisterResponse(BaseModel):
     username: str = Field(description="Логин на ПК.")
     hostname: str = Field(description="Имя компьютера.")
     callback_base_url: str = Field(description="Адрес, куда шлём уведомления.")
-    kinds: list[str] = Field(description="Какие виды принимает этот ПК. Пусто — все.")
     last_seen_at: datetime = Field(description="Когда программа на ПК последний раз отметилась.")
     pending: list[AgentDeliveryItem] = Field(
         description="Что не успели доставить, пока компьютер был выключен — показать сейчас.",
@@ -443,26 +348,15 @@ class BroadcastCreate(BaseModel):
         json_schema_extra={
             "examples": [
                 {
-                    "kind_code": "rocket_alert",
-                    "payload_id": None,
+                    "payload_id": "22222222-2222-2222-2222-222222222222",
                     "priority": "urgent",
                 }
             ]
         }
     )
 
-    kind_code: str = Field(
-        ...,
-        min_length=1,
-        max_length=64,
-        description=(
-            "Какой вид разослать — его код (code), не id. "
-            "Пример: rocket_alert. Уйдёт сразу на все включённые компьютеры."
-        ),
-    )
-    payload_id: UUID | None = Field(
-        default=None,
-        description="Какое именно уведомление разослать. Пусто — первое активное уведомление вида.",
+    payload_id: UUID = Field(
+        description="Какое уведомление разослать сразу на все рабочие места.",
     )
     priority: str = Field(
         default="urgent",
@@ -472,10 +366,10 @@ class BroadcastCreate(BaseModel):
 
 class BroadcastResponse(BaseModel):
     event_key: str = Field(description="Номер этой рассылки (чтобы не продублировать одно и то же).")
-    kind_code: str = Field(description="Какой вид разослали.")
+    payload_id: UUID = Field(description="Какое уведомление разослали.")
     targeted: int = Field(description="Скольким компьютерам пытались отправить.")
     delivered: int = Field(
-        description="Сколько агентов приняли webhook (новая доставка или повтор незакрытого того же вида и уведомления).",
+        description="Сколько агентов приняли webhook (новая доставка или повтор незакрытого того же уведомления).",
     )
     pending: int = Field(description="Сколько не приняли (выключены, нет сети и т.п.).")
     server_time: datetime = Field(description="Время на сервере в момент рассылки.")

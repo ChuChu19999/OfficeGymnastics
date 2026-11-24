@@ -4,7 +4,6 @@ export {
   type Payload,
   type PayloadCreate,
   type PayloadUpdate,
-  type PayloadListFilters,
 } from './api';
 export { usePayloads } from './model/usePayloads';
 export { useCreatePayload, useUpdatePayload, useDeletePayload } from './model/usePayloadsMutations';

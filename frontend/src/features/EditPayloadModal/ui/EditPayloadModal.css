@@ -1,4 +1,4 @@
-.edit-kind-exclusions {
+.edit-payload-exclusions {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -7,28 +7,28 @@
   border-top: 1px solid #e8e8e8;
 }
 
-.edit-kind-exclusions-header {
+.edit-payload-exclusions-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.edit-kind-exclusions-title {
+.edit-payload-exclusions-title {
   font-family: 'HeliosCondC';
   font-size: 15px;
   font-weight: 600;
   color: #0a5088;
 }
 
-.edit-kind-exclusions-empty {
+.edit-payload-exclusions-empty {
   margin: 0;
   font-family: 'HeliosCondC';
   font-size: 13px;
   color: #8c8c8c;
 }
 
-.edit-kind-exclusions-list {
+.edit-payload-exclusions-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -37,7 +37,7 @@
   list-style: none;
 }
 
-.edit-kind-exclusions-item {
+.edit-payload-exclusions-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -48,35 +48,35 @@
   background: #fff;
 }
 
-.edit-kind-exclusions-main {
+.edit-payload-exclusions-main {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.edit-kind-exclusions-name {
+.edit-payload-exclusions-name {
   font-family: 'HeliosCondC';
   font-size: 14px;
   color: #282828;
 }
 
-.edit-kind-exclusions-meta {
+.edit-payload-exclusions-meta {
   font-family: 'HeliosCondC';
   font-size: 12px;
   color: #8c8c8c;
 }
 
-.edit-kind-exclusions-actions {
+.edit-payload-exclusions-actions {
   display: flex;
   flex-shrink: 0;
   gap: 2px;
 }
 
-.edit-kind-exclusions-edit {
+.edit-payload-exclusions-edit {
   color: #1890ff !important;
 }
 
-.edit-kind-exclusions-edit .anticon {
+.edit-payload-exclusions-edit .anticon {
   color: #1890ff;
 }

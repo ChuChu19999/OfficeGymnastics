@@ -1,11 +1,9 @@
 import { useAutoRefetchQuery } from '@/shared/model';
-import { payloadKeys, payloadsApi, type Payload, type PayloadListFilters } from '../api';
+import { payloadKeys, payloadsApi, type Payload } from '../api';
 
 /** Загружает список уведомлений. */
-export const usePayloads = (filters?: PayloadListFilters, enabled = true) => {
-  return useAutoRefetchQuery<Payload[]>(
-    payloadKeys.list(filters),
-    () => payloadsApi.list(filters),
-    { enabled }
-  );
+export const usePayloads = (enabled = true) => {
+  return useAutoRefetchQuery<Payload[]>(payloadKeys.list(), () => payloadsApi.list(), {
+    enabled,
+  });
 };

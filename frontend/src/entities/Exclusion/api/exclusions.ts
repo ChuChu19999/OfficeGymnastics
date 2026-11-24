@@ -2,34 +2,37 @@ import { axiosInstance } from '@/shared/config';
 
 export interface Exclusion {
   id: string;
-  kind_id: string | null;
+  payload_id: string | null;
   username: string | null;
   hostname: string | null;
   reason: string | null;
-  is_active: boolean;
   created_at: string;
   updated_at: string;
 }
 
 export interface ExclusionCreate {
-  kind_id?: string | null;
+  payload_id?: string | null;
   username?: string | null;
   hostname?: string | null;
   reason?: string | null;
-  is_active?: boolean;
 }
 
 export interface ExclusionUpdate {
-  kind_id?: string | null;
+  payload_id?: string | null;
   username?: string | null;
   hostname?: string | null;
   reason?: string | null;
-  is_active?: boolean;
+}
+
+export interface ExclusionListFilters {
+  payload_id?: string;
 }
 
 export const exclusionsApi = {
-  list: async (): Promise<Exclusion[]> => {
-    const response = await axiosInstance.get<Exclusion[]>('/api/v1/exclusions');
+  list: async (filters?: ExclusionListFilters): Promise<Exclusion[]> => {
+    const response = await axiosInstance.get<Exclusion[]>('/api/v1/exclusions', {
+      params: filters?.payload_id ? { payload_id: filters.payload_id } : undefined,
+    });
     return response.data;
   },
   create: async (data: ExclusionCreate): Promise<Exclusion> => {

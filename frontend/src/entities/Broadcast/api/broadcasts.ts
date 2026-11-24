@@ -1,14 +1,13 @@
 import { axiosInstance } from '@/shared/config';
 
 export interface BroadcastCreate {
-  kind_code: string;
-  payload_id?: string | null;
+  payload_id: string;
   priority?: string;
 }
 
 export interface BroadcastResponse {
   event_key: string;
-  kind_code: string;
+  payload_id: string;
   targeted: number;
   delivered: number;
   pending: number;

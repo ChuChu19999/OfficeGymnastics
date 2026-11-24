@@ -4,6 +4,7 @@ export {
   ArrowLeftOutlined,
   DeleteOutlined,
   EditOutlined,
+  EyeOutlined,
   InboxOutlined,
   LoadingOutlined,
   PlusOutlined,

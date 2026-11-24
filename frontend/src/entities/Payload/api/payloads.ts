@@ -2,7 +2,6 @@ import { axiosInstance } from '@/shared/config';
 
 export interface Payload {
   id: string;
-  kind_id: string;
   file_id: string | null;
   title: string;
   body: string;
@@ -16,7 +15,6 @@ export interface Payload {
 }
 
 export interface PayloadCreate {
-  kind_id: string;
   title: string;
   body: string;
   is_active?: boolean;
@@ -28,15 +26,9 @@ export interface PayloadUpdate {
   is_active?: boolean;
 }
 
-export interface PayloadListFilters {
-  kind_id?: string;
-}
-
 export const payloadsApi = {
-  list: async (filters?: PayloadListFilters): Promise<Payload[]> => {
-    const response = await axiosInstance.get<Payload[]>('/api/v1/payloads', {
-      params: filters?.kind_id ? { kind_id: filters.kind_id } : undefined,
-    });
+  list: async (): Promise<Payload[]> => {
+    const response = await axiosInstance.get<Payload[]>('/api/v1/payloads');
     return response.data;
   },
   create: async (data: PayloadCreate): Promise<Payload> => {

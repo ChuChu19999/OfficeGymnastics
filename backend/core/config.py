@@ -56,11 +56,9 @@ class Settings(BaseSettings):
     AGENT_SHARED_TOKEN: str = ""
     APP_TIMEZONE: str = "Asia/Yekaterinburg"
 
-    # Сколько часов незакрытая доставка ещё отдаётся в pending при register
-    # и не авто-ack (webhook мог не дойти — агент заберёт на следующем register).
+    # Сколько часов незакрытая доставка ещё отдаётся в pending при register,
+    # блокирует вторую строку тому же агенту (по payload) и не авто-ack.
     PENDING_DELIVERY_TTL_HOURS: int = 24
-    # Окно «ещё на экране»: в fan-out не плодить вторую доставку тому же агенту.
-    OPEN_DELIVERY_TTL_SECONDS: int = 300
     # Таймаут HTTP POST webhook на агент (LAN: 3 с достаточно).
     AGENT_WEBHOOK_TIMEOUT_SECONDS: float = 3.0
     # Сколько webhook слать одновременно при fan-out.

@@ -1,8 +1,9 @@
 from __future__ import annotations
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
-from fastapi.responses import HTMLResponse, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from core.auth_decorators import IsAuthenticated
 from core.deps import DbSession, require_agent_token
 from core.responses import build_binary_response
@@ -19,9 +20,6 @@ from schemas.notifications import (
     ExclusionResponse,
     ExclusionUpdate,
     HealthResponse,
-    KindCreate,
-    KindResponse,
-    KindUpdate,
     PayloadCreate,
     PayloadResponse,
     PayloadUpdate,
@@ -37,7 +35,6 @@ from services import health as health_svc, notifications as svc, registrations a
 router_v1 = APIRouter(prefix="/v1")
 
 health_router = APIRouter(tags=["health"])
-kinds_router = APIRouter(tags=["kinds"])
 payloads_router = APIRouter(tags=["payloads"])
 preview_router = APIRouter(tags=["preview"])
 schedules_router = APIRouter(tags=["schedules"])
@@ -58,76 +55,22 @@ async def health(db: DbSession) -> HealthResponse:
     return await health_svc.get_application_health(db)
 
 
-@kinds_router.get(
-    "/kinds",
-    response_model=list[KindResponse],
-    summary="Список видов уведомлений",
-    description="Вернуть все неудалённые виды уведомлений.",
-)
-@IsAuthenticated
-async def list_kinds(db: DbSession):
-    return await svc.list_kinds(db)
-
-
-@kinds_router.post(
-    "/kinds",
-    response_model=KindResponse,
-    summary="Добавить вид уведомления",
-    description=(
-        "Добавить вид уведомления. "
-        "code — код латиницей (office_gymnastics, rocket_alert), его потом указывают в программе на ПК "
-        "и в срочной рассылке. name — название по-русски."
-    ),
-)
-@IsAuthenticated
-async def create_kind(body: KindCreate, db: DbSession):
-    return await svc.create_kind(db, body)
-
-
-@kinds_router.patch(
-    "/kinds/{kind_id}",
-    response_model=KindResponse,
-    summary="Обновить вид уведомления",
-    description="Поменять название, описание или активность вида.",
-)
-@IsAuthenticated
-async def update_kind(kind_id: UUID, body: KindUpdate, db: DbSession):
-    return await svc.update_kind(db, kind_id, body)
-
-
-@kinds_router.delete(
-    "/kinds/{kind_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="Удалить вид уведомления",
-    description="Физически удаляет вид. Связанные уведомления, расписания и исключения удаляются каскадно.",
-)
-@IsAuthenticated
-async def delete_kind(kind_id: UUID, db: DbSession) -> None:
-    await svc.delete_kind(db, kind_id)
-
-
 @payloads_router.get(
     "/payloads",
     response_model=list[PayloadResponse],
     summary="Список уведомлений",
-    description="Уведомления, которые показываются сотрудникам. Можно отфильтровать по виду.",
+    description="Уведомления, которые показываются сотрудникам.",
 )
 @IsAuthenticated
-async def list_payloads(
-    db: DbSession,
-    kind_id: Annotated[
-        UUID | None,
-        Query(description="Показать только уведомления этого вида. Не указывайте — будут все."),
-    ] = None,
-) -> list[PayloadResponse]:
-    return await svc.list_payloads(db, kind_id=kind_id)
+async def list_payloads(db: DbSession) -> list[PayloadResponse]:
+    return await svc.list_payloads(db)
 
 
 @payloads_router.post(
     "/payloads",
     response_model=PayloadResponse,
     summary="Добавить уведомление",
-    description="Заголовок и текст уведомления для вида. Вложение (изображение или HTML) — отдельным запросом ниже.",
+    description="Заголовок и текст уведомления. Вложение (изображение или HTML) — отдельным запросом ниже.",
 )
 @IsAuthenticated
 async def create_payload(body: PayloadCreate, db: DbSession) -> PayloadResponse:
@@ -192,6 +135,24 @@ async def delete_payload(payload_id: UUID, db: DbSession) -> None:
     await svc.delete_payload(db, payload_id)
 
 
+_PREVIEW_FONTS_DIR = Path(__file__).resolve().parent.parent / "static" / "fonts"
+_PREVIEW_FONT_FILES = frozenset({"HeliosCond-Regular.ttf", "HeliosCond-Bold.ttf"})
+
+
+@preview_router.get(
+    "/preview-fonts/{filename}",
+    summary="Шрифт HeliosCond для HTML-превью",
+    include_in_schema=False,
+)
+async def preview_font(filename: str) -> FileResponse:
+    if filename not in _PREVIEW_FONT_FILES:
+        raise HTTPException(status_code=404, detail="Not Found")
+    path = _PREVIEW_FONTS_DIR / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Not Found")
+    return FileResponse(path, media_type="font/ttf")
+
+
 @preview_router.get(
     "/payloads/{payload_id}/preview",
     response_class=HTMLResponse,
@@ -244,16 +205,12 @@ async def payload_image(payload_id: UUID, db: DbSession) -> Response:
 @IsAuthenticated
 async def list_schedules(
     db: DbSession,
-    kind_id: Annotated[
-        UUID | None,
-        Query(description="Фильтр по UUID вида (через уведомление)."),
-    ] = None,
     payload_id: Annotated[
         UUID | None,
         Query(description="Фильтр по UUID уведомления."),
     ] = None,
 ):
-    return await svc.list_schedules(db, kind_id=kind_id, payload_id=payload_id)
+    return await svc.list_schedules(db, payload_id=payload_id)
 
 
 @schedules_router.post(
@@ -296,8 +253,14 @@ async def delete_schedule(schedule_id: UUID, db: DbSession) -> None:
     description="Кому уведомления не отправлять.",
 )
 @IsAuthenticated
-async def list_exclusions(db: DbSession):
-    return await svc.list_exclusions(db)
+async def list_exclusions(
+    db: DbSession,
+    payload_id: Annotated[
+        UUID | None,
+        Query(description="Фильтр по UUID уведомления."),
+    ] = None,
+):
+    return await svc.list_exclusions(db, payload_id=payload_id)
 
 
 @exclusions_router.post(
@@ -317,7 +280,7 @@ async def create_exclusion(body: ExclusionCreate, db: DbSession):
     "/exclusions/{exclusion_id}",
     response_model=ExclusionResponse,
     summary="Обновить исключение",
-    description="Поменять условия исключения или активность.",
+    description="Поменять условия исключения.",
 )
 @IsAuthenticated
 async def update_exclusion(exclusion_id: UUID, body: ExclusionUpdate, db: DbSession):
@@ -339,10 +302,7 @@ async def delete_exclusion(exclusion_id: UUID, db: DbSession) -> None:
     "/broadcasts",
     response_model=BroadcastResponse,
     summary="Срочная рассылка всем",
-    description=(
-        "Отправить уведомление сразу на все рабочие места "
-        "(например ракетная опасность). Учитываются исключения и список видов у программы на ПК."
-    ),
+    description=("Отправить выбранное уведомление сразу на все рабочие места. Учитываются исключения."),
 )
 @IsAuthenticated
 async def create_broadcast(body: BroadcastCreate, db: DbSession) -> BroadcastResponse:
@@ -477,7 +437,6 @@ async def update_registration(
 
 
 router_v1.include_router(health_router)
-router_v1.include_router(kinds_router)
 router_v1.include_router(payloads_router)
 router_v1.include_router(preview_router)
 router_v1.include_router(schedules_router)

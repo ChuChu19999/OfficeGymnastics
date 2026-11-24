@@ -1,0 +1,119 @@
+.payloads-table-root {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.payloads-table-toolbar {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.payloads-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  background: #fcfcfc;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(40, 40, 40, 0.12);
+  border: 1px solid #babfc7;
+  overflow: hidden;
+  font-family: 'HeliosCondC', sans-serif;
+  box-sizing: border-box;
+}
+
+.payloads-table-body {
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+}
+
+.payloads-table .ant-table {
+  font-family: 'HeliosCondC', sans-serif;
+  font-size: 14px;
+  background: transparent;
+}
+
+.payloads-table .ant-table-container {
+  border-inline-start: none !important;
+  border-top: none !important;
+}
+
+.payloads-table .ant-table-thead > tr > th {
+  padding: 8px 10px !important;
+  text-align: left;
+  font-weight: 400;
+  color: #282828;
+  background: #efeff0 !important;
+  border-bottom: 1px solid #e4e6e8 !important;
+  font-family: 'HeliosCondC', sans-serif;
+}
+
+.payloads-table .ant-table-tbody > tr > td {
+  padding: 8px 10px !important;
+  color: #282828;
+  border-bottom: 1px solid #e4e6e8 !important;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.payloads-table .ant-table-tbody > tr:hover > td {
+  background: #f5f5f5 !important;
+}
+
+.payloads-table .ant-table-cell-ellipsis {
+  overflow: hidden;
+}
+
+.payloads-table-cell-ellipsis {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.payloads-table .ant-pagination {
+  margin: 12px !important;
+  font-family: 'HeliosCondC', sans-serif;
+}
+
+.payloads-table .ant-table-wrapper .ant-table-pagination.ant-pagination {
+  margin: 12px;
+}
+
+.payloads-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+}
+
+.payloads-table-preview {
+  padding-inline: 4px;
+}
+
+.payloads-table-broadcast {
+  color: #ff4d4f !important;
+  padding-inline: 4px;
+}
+
+.payloads-table-broadcast:hover {
+  color: #ff7875 !important;
+}
+
+.payloads-table-broadcast .anticon {
+  color: inherit;
+}
+
+.payloads-table-edit {
+  padding-inline: 4px;
+}

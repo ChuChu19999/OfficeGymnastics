@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Сервис уведомлений</title>
+  <style>
+    /* HeliosCond подключается через Fontconfig в агенте — без file:// @font-face. */
+    :root {
+      --fly-bg: #fbfbfc;
+      --fly-border: rgba(32, 33, 36, 0.14);
+      --fly-title: #202124;
+      --fly-body: #5f6368;
+      --fly-action: #1a73e8;
+      --fly-action-hover: #174ea6;
+      --fly-urgent: #d93025;
+      --radius: 10px;
+      --stack-width: 360px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --dur: 160ms;
+      --dur-leave: 110ms;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: HeliosCond, "DejaVu Sans", sans-serif;
+    }
+    .deck {
+      width: var(--stack-width);
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      /* flex-start: при лишней высоте окна пустота сверху, а не «поле» под карточкой. */
+      justify-content: flex-start;
+      padding: 0;
+      background: transparent;
+      overflow: hidden;
+    }
+    /*
+     * Силуэты сзади — только тонкие верхние кромки (не копия высоты фронта).
+     * Иначе у высокой передней карточки сзади торчит её же огромный прямоугольник.
+     * Показ только с is-stacked — иначе WebKit иногда рисует peeks при одной карточке.
+     */
+    .deck-bundle {
+      position: relative;
+      padding-top: 0;
+      overflow: hidden;
+    }
+    .deck.is-stacked .deck-bundle {
+      padding-top: 10px;
+    }
+    .deck-peeks {
+      display: none;
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 10px;
+      z-index: 0;
+      pointer-events: none;
+    }
+    .deck.is-stacked .deck-peeks {
+      display: block;
+    }
+    .deck-peek {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 10px;
+      background: var(--fly-bg);
+      border: 1px solid var(--fly-border);
+      border-bottom: 0;
+      border-radius: var(--radius) var(--radius) 0 0;
+    }
+    .deck-peek:nth-child(1) {
+      left: 14px;
+      right: 14px;
+      top: 0;
+      opacity: 0.5;
+      z-index: 0;
+    }
+    .deck-peek:nth-child(2) {
+      left: 7px;
+      right: 7px;
+      top: 4px;
+      opacity: 0.82;
+      z-index: 1;
+    }
+    .deck-cards {
+      position: relative;
+      z-index: 1;
+    }
+    .toast {
+      display: none;
+      width: 100%;
+      flex-direction: column;
+      gap: 6px;
+      padding: 12px 12px 12px 14px;
+      background: var(--fly-bg);
+      border: 1px solid var(--fly-border);
+      border-radius: var(--radius);
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+    }
+    .toast.is-front {
+      display: flex;
+      position: relative;
+      z-index: 1;
+    }
+    /* Срочность — акцент слева, без розовой заливки всей карточки. */
+    .toast.urgent {
+      border-left: 3px solid var(--fly-urgent);
+      padding-left: 12px;
+    }
+    .toast.urgent .title {
+      color: var(--fly-urgent);
+    }
+    .toast.is-enter {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    /* Без translate при уходе — в WebKit software-режиме иначе «размазывает» текст. */
+    .toast.is-leave {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      display: flex;
+      z-index: 2;
+      opacity: 0;
+      transform: none;
+      pointer-events: none;
+      transition: opacity var(--dur-leave) ease;
+    }
+    .head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .title {
+      margin: 0;
+      flex: 1;
+      min-width: 0;
+      color: var(--fly-title);
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.3;
+      word-break: break-word;
+    }
+    .close {
+      flex: 0 0 auto;
+      width: 24px;
+      height: 24px;
+      margin: -2px -2px 0 0;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 140ms ease;
+    }
+    .close:hover { background: rgba(32, 33, 36, 0.08); cursor: pointer; }
+    .close:active { background: rgba(32, 33, 36, 0.14); }
+    .close svg { display: block; pointer-events: none; }
+    .body {
+      margin: 0;
+      color: var(--fly-body);
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .open {
+      align-self: flex-start;
+      margin: 2px 0 0;
+      border: 0;
+      padding: 2px 0;
+      background: transparent;
+      color: var(--fly-action);
+      font: 700 13px HeliosCond, sans-serif;
+      cursor: pointer;
+      transition: color 140ms ease;
+    }
+    .toast.urgent .open { color: var(--fly-urgent); }
+    .open:hover { color: var(--fly-action-hover); }
+    .toast.urgent .open:hover { color: #a50e0e; }
+    @media (prefers-reduced-motion: reduce) {
+      .toast { transition: none; }
+      .toast.is-enter { opacity: 1; transform: none; }
+      .toast.is-leave { opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="deck" id="deck" data-count="0">
+    <div class="deck-bundle">
+      <div class="deck-peeks" id="deck-peeks" aria-hidden="true"></div>
+      <div class="deck-cards" id="deck-cards"></div>
+    </div>
+  </div>
+  <script>
+    const STACK_WIDTH = 360;
+    const DUR = 160;
+    const DUR_LEAVE = 110;
+    let maxStackHeight = 480;
+    let sizeTimer = null;
+
+    const deck = document.getElementById("deck");
+    const peeks = document.getElementById("deck-peeks");
+    const cards = document.getElementById("deck-cards");
+
+    function postNative(payload) {
+      const text = String(payload == null ? "" : payload);
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.native) {
+          window.webkit.messageHandlers.native.postMessage(text);
+          return;
+        }
+      } catch (e) {}
+      console.log("native:", text);
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function toastList() {
+      return Array.prototype.slice.call(cards.querySelectorAll(".toast:not(.is-leave)"));
+    }
+
+    function frontCardHeight() {
+      const front = cards.querySelector(".toast.is-front:not(.is-leave)");
+      if (!front) {
+        return 0;
+      }
+      return Math.max(1, Math.round(front.getBoundingClientRect().height));
+    }
+
+    function syncPeeks(count) {
+      const n = count > 1 ? Math.min(2, count - 1) : 0;
+      peeks.innerHTML = "";
+      for (let i = 0; i < n; i++) {
+        const el = document.createElement("div");
+        el.className = "deck-peek";
+        peeks.appendChild(el);
+      }
+    }
+
+    function reportSize() {
+      /* Высота по передней карточке + кромка стопки — не по устаревшему bundle. */
+      const peeksH = deck.classList.contains("is-stacked") ? 10 : 0;
+      const frontH = frontCardHeight();
+      let contentH = frontH > 0 ? frontH + peeksH : 0;
+      if (contentH < 1) {
+        const bundle = deck.querySelector(".deck-bundle");
+        if (bundle) {
+          contentH = Math.ceil(bundle.getBoundingClientRect().height);
+        }
+      }
+      const height = Math.max(1, Math.min(contentH, maxStackHeight));
+      postNative("resize\t" + STACK_WIDTH + "\t" + height + "\t0");
+    }
+
+    function pulseSize(ms) {
+      if (sizeTimer) {
+        window.clearTimeout(sizeTimer);
+        sizeTimer = null;
+      }
+      reportSize();
+      window.requestAnimationFrame(function () {
+        reportSize();
+        sizeTimer = window.setTimeout(function () {
+          sizeTimer = null;
+          reportSize();
+        }, ms);
+      });
+    }
+
+    function syncFront() {
+      const list = toastList();
+      list.forEach(function (t) {
+        t.classList.remove("is-front");
+      });
+      if (list.length) {
+        list[list.length - 1].classList.add("is-front");
+      }
+      deck.dataset.count = String(list.length);
+      deck.classList.toggle("is-stacked", list.length > 1);
+      syncPeeks(list.length);
+      /* Форсируем layout — иначе WebKit рисует стопку криво до первого hover. */
+      void deck.offsetHeight;
+      reportSize();
+      pulseSize(DUR);
+    }
+
+    function cardHtml(id, title, body, urgent, openUrl) {
+      const open = openUrl
+        ? '<button class="open" type="button" data-url="' + escapeHtml(openUrl) + '">Подробности</button>'
+        : "";
+      return (
+        '<div class="toast is-enter' + (urgent ? " urgent" : "") + '" data-id="' + escapeHtml(id) + '">' +
+          '<div class="head">' +
+            '<p class="title">' + escapeHtml(title) + "</p>" +
+            '<button class="close" type="button" aria-label="Закрыть">' +
+              '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">' +
+                '<path d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5" fill="none" stroke="#5f6368" stroke-width="1.6" stroke-linecap="round"/>' +
+              "</svg>" +
+            "</button>" +
+          "</div>" +
+          '<p class="body">' + escapeHtml(body) + "</p>" +
+          open +
+        "</div>"
+      );
+    }
+
+    function removeCard(card) {
+      if (!card || card.classList.contains("is-leave")) {
+        return;
+      }
+      const id = card.getAttribute("data-id") || "";
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const finish = function () {
+        card.remove();
+        postNative("close\t" + id);
+        reportSize();
+        if (!toastList().length) {
+          postNative("empty");
+        }
+      };
+      card.classList.remove("is-front");
+      card.classList.add("is-leave");
+      /* Сразу вывести следующую — колода, а не наложение двух полных карточек. */
+      syncFront();
+      if (reduce) {
+        finish();
+        return;
+      }
+      pulseSize(DUR_LEAVE);
+      window.setTimeout(finish, DUR_LEAVE);
+    }
+
+    window.ogToastSetMaxHeight = function (h) {
+      maxStackHeight = Math.max(160, Number(h) || 480);
+      reportSize();
+    };
+
+    window.ogToastAdd = function (id, title, body, urgent, openUrl) {
+      cards.insertAdjacentHTML(
+        "beforeend",
+        cardHtml(id, title || "Уведомление", body || "—", !!urgent, openUrl || "")
+      );
+      const added = cards.lastElementChild;
+      if (added) {
+        /* Снять is-enter до замера высоты — иначе peeks/resize ловят нулевой/кривой layout. */
+        added.classList.remove("is-enter");
+      }
+      syncFront();
+    };
+
+    window.ogToastRemove = function (id) {
+      const safe = String(id).replace(/"/g, "");
+      const card = cards.querySelector('.toast[data-id="' + safe + '"]');
+      if (card) {
+        removeCard(card);
+      }
+    };
+
+    deck.addEventListener("click", function (e) {
+      const close = e.target.closest(".close");
+      if (close) {
+        removeCard(close.closest(".toast"));
+        return;
+      }
+      const open = e.target.closest(".open");
+      if (open) {
+        const url = open.getAttribute("data-url") || "";
+        if (url) {
+          postNative("open\t" + url);
+        }
+      }
+    });
+
+    postNative("ready");
+  </script>
+</body>
+</html>

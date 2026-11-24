@@ -149,7 +149,8 @@ export const useRegistrationsTable = () => {
     pageSize,
     sortBy,
     sortOrder,
-    isLoading: query.isLoading || query.isFetching,
+    // Фоновый refetch не должен гасить таблицу спиннером.
+    isLoading: query.isLoading && query.data == null,
     employeeFullName,
     setEmployeeFullName,
     username,

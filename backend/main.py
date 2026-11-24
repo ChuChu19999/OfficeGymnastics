@@ -22,7 +22,6 @@ from utils.app_version import get_app_version
 OPENAPI_TAGS = (
     {"name": "health", "description": "Жив ли сервис"},
     {"name": "user", "description": "Текущий пользователь из JWT"},
-    {"name": "kinds", "description": "Виды уведомлений (гимнастика, тревога, …)"},
     {"name": "payloads", "description": "Уведомления и изображения, которые видит сотрудник"},
     {"name": "preview", "description": "Посмотреть, как уведомление выглядит на экране"},
     {"name": "schedules", "description": "Во сколько и как часто показывать"},
@@ -53,10 +52,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Office Notifications API",
-    description=(
-        "Сервис доставки desktop-уведомлений на рабочие места. "
-        "Виды уведомлений универсальны: производственная гимнастика — один из kind."
-    ),
+    description="Сервис доставки desktop-уведомлений на рабочие места.",
     version=get_app_version(),
     lifespan=lifespan,
     docs_url=None,

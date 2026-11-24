@@ -1,36 +1,38 @@
 package notify
 
 import (
-	"fmt"
 	"sync"
 )
 
-// Gate блокирует повтор только для той же пары kind+payload, пока окно ещё открыто.
+// Gate блокирует повтор только для того же payload_id, пока окно ещё открыто.
 type Gate struct {
 	mu   sync.Mutex
-	open map[string]uint64
+	open map[string]gateSlot
 	seq  uint64
 }
 
-func key(kindCode, payloadID string) string {
-	return fmt.Sprintf("%s\x00%s", kindCode, payloadID)
+type gateSlot struct {
+	gen        uint64
+	deliveryID string
 }
 
-// TryBegin занимает слот для kind+payload. false — такой же уже открыт.
-func (g *Gate) TryBegin(kindCode, payloadID string) (end func(), ok bool) {
+// TryBegin занимает слот для payload_id.
+// ok=false и sameDelivery=true — на экране уже эта же доставка (повторный push, Ack не нужен).
+// ok=false и sameDelivery=false — другая доставка того же уведомления (лишняя строка → Ack без второго окна).
+func (g *Gate) TryBegin(payloadID, deliveryID string) (end func(), ok bool, sameDelivery bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.open == nil {
-		g.open = make(map[string]uint64)
+		g.open = make(map[string]gateSlot)
 	}
-	k := key(kindCode, payloadID)
-	if _, exists := g.open[k]; exists {
-		return nil, false
+	k := payloadID
+	if cur, exists := g.open[k]; exists {
+		return nil, false, cur.deliveryID == deliveryID && deliveryID != ""
 	}
 	g.seq++
 	gen := g.seq
-	g.open[k] = gen
-	return func() { g.end(k, gen) }, true
+	g.open[k] = gateSlot{gen: gen, deliveryID: deliveryID}
+	return func() { g.end(k, gen) }, true, false
 }
 
 func (g *Gate) end(k string, gen uint64) {
@@ -39,7 +41,7 @@ func (g *Gate) end(k string, gen uint64) {
 	if g.open == nil {
 		return
 	}
-	if cur, ok := g.open[k]; ok && cur == gen {
+	if cur, ok := g.open[k]; ok && cur.gen == gen {
 		delete(g.open, k)
 	}
 }

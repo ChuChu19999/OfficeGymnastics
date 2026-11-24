@@ -20,8 +20,6 @@ type Client struct {
 
 // DeliveryItem — одно уведомление к показу (webhook или pending из register).
 type DeliveryItem struct {
-	KindCode   string `json:"kind_code"`
-	KindName   string `json:"kind_name"`
 	DeliveryID string `json:"delivery_id"`
 	PayloadID  string `json:"payload_id"`
 	Title      string `json:"title"`
@@ -33,10 +31,9 @@ type DeliveryItem struct {
 
 // RegisterRequest — тело POST /api/v1/agents/register.
 type RegisterRequest struct {
-	Username        string   `json:"username"`
-	Hostname        string   `json:"hostname"`
-	CallbackBaseURL string   `json:"callback_base_url"`
-	Kinds           []string `json:"kinds"`
+	Username        string `json:"username"`
+	Hostname        string `json:"hostname"`
+	CallbackBaseURL string `json:"callback_base_url"`
 }
 
 // RegisterResponse — ответ register с pending.
@@ -45,7 +42,6 @@ type RegisterResponse struct {
 	Username        string         `json:"username"`
 	Hostname        string         `json:"hostname"`
 	CallbackBaseURL string         `json:"callback_base_url"`
-	Kinds           []string       `json:"kinds"`
 	LastSeenAt      string         `json:"last_seen_at"`
 	Pending         []DeliveryItem `json:"pending"`
 	ServerTime      string         `json:"server_time"`

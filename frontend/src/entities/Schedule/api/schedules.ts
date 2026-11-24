@@ -39,21 +39,13 @@ export interface ScheduleUpdate {
 }
 
 export interface ScheduleListFilters {
-  kind_id?: string;
   payload_id?: string;
 }
 
 export const schedulesApi = {
   list: async (filters?: ScheduleListFilters): Promise<Schedule[]> => {
-    const params: Record<string, string> = {};
-    if (filters?.kind_id) {
-      params.kind_id = filters.kind_id;
-    }
-    if (filters?.payload_id) {
-      params.payload_id = filters.payload_id;
-    }
     const response = await axiosInstance.get<Schedule[]>('/api/v1/schedules', {
-      params: Object.keys(params).length ? params : undefined,
+      params: filters?.payload_id ? { payload_id: filters.payload_id } : undefined,
     });
     return response.data;
   },

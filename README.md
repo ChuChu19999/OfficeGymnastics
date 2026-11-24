@@ -1,7 +1,6 @@
 # Office Notifications
 
 Система управления desktop-уведомлениями для рабочих мест на **Astra Linux**.
-Агент показывает **нативное GTK-окно** (цвета Газпром): без Fly / `notify-send`, без браузера в агенте и без внешних Go-зависимостей с GitHub.
 Вложение агент **не скачивает и не сохраняет на ПК** — только кнопка «Подробности» (изображение или HTML) по клику пользователя.
 
 ## Содержание
@@ -91,7 +90,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/broadcasts \
 
 ### Предпросмотр в браузере
 
-Чтобы посмотреть предварительно уведомление:
+Предпросмотр конкретного уведомления с вложением:
 
 1. Создайте уведомление (`POST /payloads`), при необходимости загрузите PNG/JPEG/WebP или HTML.
 2. Откройте в новой вкладке:
@@ -126,12 +125,9 @@ npm run fix
 
 ### Сборка и установка агента
 
-Сборка агента — на Linux/Astra с **Go 1.22**, `libgtk-3-dev`, `libfontconfig1-dev` и `pkg-config` (CGO). Внешние модули с GitHub не нужны.
-Шрифт окна — HeliosCond (TTF в `agent/packaging/fonts/`, ставится в `/usr/share/officenotifications/fonts/`).
-
 ```bash
 cd agent
-sudo apt-get install -y libgtk-3-dev pkg-config   # или аналог в Astra
+sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev pkg-config   # или libwebkit2gtk-4.1-dev
 chmod +x build.sh
 ./build.sh
 sudo dpkg -i packages/officenotifications_1.0.0_amd64.deb

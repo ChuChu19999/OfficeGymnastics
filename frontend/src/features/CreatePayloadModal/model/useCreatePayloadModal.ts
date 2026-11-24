@@ -18,7 +18,6 @@ export interface UseCreatePayloadModalParams {
   open: boolean;
   onClose: () => void;
   onSuccess?: () => void;
-  defaultKindId?: string;
 }
 
 /** Оркестрация модалки добавления уведомления (с опциональным расписанием и изображением). */
@@ -26,7 +25,6 @@ export const useCreatePayloadModal = ({
   open,
   onClose,
   onSuccess,
-  defaultKindId,
 }: UseCreatePayloadModalParams) => {
   const [form] = Form.useForm<CreatePayloadFormValues>();
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -36,20 +34,18 @@ export const useCreatePayloadModal = ({
     if (open) {
       form.resetFields();
       form.setFieldsValue({
-        kind_id: defaultKindId,
         is_active: true,
         mode: null,
         workdays_only: true,
       });
       setImageFile(null);
     }
-  }, [open, form, defaultKindId]);
+  }, [open, form]);
 
   const handleSubmit = async () => {
     try {
       const values = await form.validateFields();
       const payload = await payloadsApi.create({
-        kind_id: values.kind_id,
         title: values.title.trim(),
         body: values.body.trim(),
         is_active: values.is_active ?? true,

@@ -4,6 +4,7 @@ export {
   type Exclusion,
   type ExclusionCreate,
   type ExclusionUpdate,
+  type ExclusionListFilters,
 } from './api';
 export { useExclusions } from './model/useExclusions';
 export {

@@ -9,7 +9,6 @@ from models.notification import (
     NotificationDelivery,
     NotificationExclusion,
     NotificationFile,
-    NotificationKind,
     NotificationPayload,
     NotificationSchedule,
 )
@@ -21,62 +20,6 @@ from repositories.base import (
     filter_not_deleted,
     refresh_entity,
 )
-
-
-async def list_kinds(db: AsyncSession, *, active_only: bool = False) -> list[NotificationKind]:
-    """Вернуть список видов уведомлений."""
-    query: Select[tuple[NotificationKind]] = select(NotificationKind)
-    query = filter_not_deleted(query, NotificationKind.deleted_at)
-    if active_only:
-        query = query.where(NotificationKind.is_active.is_(True))
-    query = query.order_by(NotificationKind.code)
-    return await execute_scalars_all(db, query)
-
-
-async def get_kind_by_id(db: AsyncSession, kind_id: UUID) -> NotificationKind | None:
-    """Вернуть вид по id."""
-    query = select(NotificationKind).where(NotificationKind.id == kind_id)
-    query = filter_not_deleted(query, NotificationKind.deleted_at)
-    return await execute_scalar_one_or_none(db, query)
-
-
-async def get_kind_by_code(db: AsyncSession, code: str) -> NotificationKind | None:
-    """Вернуть вид по коду."""
-    query = select(NotificationKind).where(NotificationKind.code == code)
-    query = filter_not_deleted(query, NotificationKind.deleted_at)
-    return await execute_scalar_one_or_none(db, query)
-
-
-async def create_kind(db: AsyncSession, entity: NotificationKind) -> NotificationKind:
-    """Создать вид уведомления."""
-    await add_and_flush(db, entity)
-    await refresh_entity(db, entity)
-    return entity
-
-
-async def delete_kind(db: AsyncSession, entity: NotificationKind) -> None:
-    """Физически удалить вид уведомления."""
-    await delete_and_flush(db, entity)
-
-
-async def list_active_payloads_for_kinds(
-    db: AsyncSession,
-    kind_ids: list[UUID],
-) -> list[NotificationPayload]:
-    """Вернуть активные уведомления для набора видов (файл без байтов)."""
-    if not kind_ids:
-        return []
-    query = (
-        select(NotificationPayload)
-        .options(selectinload(NotificationPayload.file))
-        .where(
-            NotificationPayload.kind_id.in_(kind_ids),
-            NotificationPayload.is_active.is_(True),
-        )
-    )
-    query = filter_not_deleted(query, NotificationPayload.deleted_at)
-    query = query.order_by(NotificationPayload.created_at.desc())
-    return await execute_scalars_all(db, query)
 
 
 async def get_payload_by_id(db: AsyncSession, payload_id: UUID) -> NotificationPayload | None:
@@ -126,11 +69,10 @@ async def get_file_by_id(db: AsyncSession, file_id: UUID, *, with_content: bool 
 async def list_active_schedules_with_payload(
     db: AsyncSession,
 ) -> list[NotificationSchedule]:
-    """Вернуть активные расписания с загруженным уведомлением и его видом."""
+    """Вернуть активные расписания с загруженным уведомлением."""
     query = (
         select(NotificationSchedule)
         .options(
-            selectinload(NotificationSchedule.payload).selectinload(NotificationPayload.kind),
             selectinload(NotificationSchedule.payload).selectinload(NotificationPayload.file),
         )
         .where(NotificationSchedule.is_active.is_(True))
@@ -158,22 +100,18 @@ async def delete_schedule(db: AsyncSession, entity: NotificationSchedule) -> Non
     await delete_and_flush(db, entity)
 
 
-async def list_active_exclusions_for_kinds(
+async def list_active_exclusions_for_payload(
     db: AsyncSession,
-    kind_ids: list[UUID],
+    payload_id: UUID,
 ) -> list[NotificationExclusion]:
-    """Вернуть активные исключения: глобальные и для указанных видов."""
-    query = select(NotificationExclusion).where(NotificationExclusion.is_active.is_(True))
-    query = filter_not_deleted(query, NotificationExclusion.deleted_at)
-    if not kind_ids:
-        query = query.where(NotificationExclusion.kind_id.is_(None))
-    else:
-        query = query.where(
-            or_(
-                NotificationExclusion.kind_id.is_(None),
-                NotificationExclusion.kind_id.in_(kind_ids),
-            )
+    """Вернуть исключения: глобальные и для данного уведомления."""
+    query = select(NotificationExclusion).where(
+        or_(
+            NotificationExclusion.payload_id.is_(None),
+            NotificationExclusion.payload_id == payload_id,
         )
+    )
+    query = filter_not_deleted(query, NotificationExclusion.deleted_at)
     return await execute_scalars_all(db, query)
 
 
@@ -203,10 +141,16 @@ async def create_delivery(db: AsyncSession, entity: NotificationDelivery) -> Not
     return entity
 
 
-async def list_exclusions(db: AsyncSession) -> list[NotificationExclusion]:
-    """Вернуть все неудалённые исключения."""
+async def list_exclusions(
+    db: AsyncSession,
+    *,
+    payload_id: UUID | None = None,
+) -> list[NotificationExclusion]:
+    """Вернуть неудалённые исключения; опционально только для уведомления (+ глобальные не фильтруем)."""
     query = select(NotificationExclusion)
     query = filter_not_deleted(query, NotificationExclusion.deleted_at)
+    if payload_id is not None:
+        query = query.where(NotificationExclusion.payload_id == payload_id)
     query = query.order_by(NotificationExclusion.created_at.desc())
     return await execute_scalars_all(db, query)
 
@@ -214,25 +158,20 @@ async def list_exclusions(db: AsyncSession) -> list[NotificationExclusion]:
 async def list_schedules(
     db: AsyncSession,
     *,
-    kind_id: UUID | None = None,
     payload_id: UUID | None = None,
 ) -> list[NotificationSchedule]:
-    """Вернуть расписания; фильтр по уведомлению или по виду через payload.kind_id."""
+    """Вернуть расписания; опционально по уведомлению."""
     query = select(NotificationSchedule).options(selectinload(NotificationSchedule.payload))
     query = filter_not_deleted(query, NotificationSchedule.deleted_at)
     if payload_id is not None:
         query = query.where(NotificationSchedule.payload_id == payload_id)
-    if kind_id is not None:
-        query = query.join(NotificationPayload).where(NotificationPayload.kind_id == kind_id)
     return await execute_scalars_all(db, query)
 
 
-async def list_payloads(db: AsyncSession, kind_id: UUID | None = None) -> list[NotificationPayload]:
-    """Вернуть уведомления с метаданными файла, опционально по виду."""
+async def list_payloads(db: AsyncSession) -> list[NotificationPayload]:
+    """Вернуть уведомления с метаданными файла."""
     query = select(NotificationPayload).options(selectinload(NotificationPayload.file))
     query = filter_not_deleted(query, NotificationPayload.deleted_at)
-    if kind_id is not None:
-        query = query.where(NotificationPayload.kind_id == kind_id)
     query = query.order_by(NotificationPayload.created_at.desc())
     return await execute_scalars_all(db, query)
 
@@ -336,11 +275,10 @@ async def list_pending_deliveries_for_agent(
     hostname: str,
     since: datetime,
 ) -> list[NotificationDelivery]:
-    """Вернуть не ack доставки агента новее since (с уведомлением и видом)."""
+    """Вернуть не ack доставки агента новее since (с уведомлением)."""
     query = (
         select(NotificationDelivery)
         .options(
-            selectinload(NotificationDelivery.kind),
             selectinload(NotificationDelivery.payload).selectinload(NotificationPayload.file),
         )
         .where(
@@ -370,14 +308,14 @@ async def get_deliveries_by_ids(
 async def get_delivery_by_event(
     db: AsyncSession,
     *,
-    kind_id: UUID,
+    payload_id: UUID,
     username: str,
     hostname: str,
     event_key: str,
 ) -> NotificationDelivery | None:
     """Вернуть доставку по уникальному ключу события."""
     query = select(NotificationDelivery).where(
-        NotificationDelivery.kind_id == kind_id,
+        NotificationDelivery.payload_id == payload_id,
         NotificationDelivery.username == username,
         NotificationDelivery.hostname == hostname,
         NotificationDelivery.event_key == event_key,
@@ -389,15 +327,13 @@ async def get_delivery_by_event(
 async def list_open_deliveries_for_payload(
     db: AsyncSession,
     *,
-    kind_id: UUID,
     payload_id: UUID,
     since: datetime,
 ) -> list[NotificationDelivery]:
-    """Вернуть незакрытые доставки данного вида+уведомления новее since."""
+    """Вернуть незакрытые доставки данного уведомления новее since."""
     query = (
         select(NotificationDelivery)
         .where(
-            NotificationDelivery.kind_id == kind_id,
             NotificationDelivery.payload_id == payload_id,
             NotificationDelivery.acked_at.is_(None),
             NotificationDelivery.created_at >= since,

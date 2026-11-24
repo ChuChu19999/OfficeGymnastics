@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntApp, ConfigProvider } from 'antd';
@@ -61,6 +62,12 @@ function AppContent() {
     useAuthBootstrap();
   useAxiosInterceptors();
 
+  // После первого успешного входа больше не возвращаемся на LoadingPage при фоновом refetch.
+  const hasBootstrappedRef = useRef(false);
+  if (isReady && !needsDevLogin && !accessDenied) {
+    hasBootstrappedRef.current = true;
+  }
+
   if (needsDevLogin) {
     return <DevAuthGate onSuccess={markDevLoginDone} />;
   }
@@ -69,7 +76,7 @@ function AppContent() {
     return <AccessDeniedPage onRetryLogin={retryLogin} />;
   }
 
-  if (!isReady) {
+  if (!hasBootstrappedRef.current && !isReady) {
     return <LoadingPage isLoading />;
   }
 

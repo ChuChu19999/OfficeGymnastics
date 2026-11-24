@@ -3,7 +3,7 @@
 package notify
 
 /*
-#cgo pkg-config: gtk+-3.0 fontconfig
+#cgo pkg-config: gtk+-3.0 fontconfig webkit2gtk-4.0
 #include "gtk_toast.h"
 #include <stdlib.h>
 */
@@ -45,7 +45,7 @@ func ogGoToastClosed(id unsafe.Pointer) {
 func InitGUI() error {
 	gtkOnce.Do(func() {
 		if C.og_toast_init() != 0 {
-			gtkErr = fmt.Errorf("не удалось инициализировать GTK (проверьте DISPLAY и libgtk-3)")
+			gtkErr = fmt.Errorf("не удалось инициализировать GTK/WebKit (проверьте DISPLAY, libgtk-3 и webkit2gtk)")
 		}
 	})
 	return gtkErr

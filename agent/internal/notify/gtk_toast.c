@@ -4,7 +4,9 @@
 
 #include <fontconfig/fontconfig.h>
 #include <gtk/gtk.h>
+#include <stdlib.h>
 #include <string.h>
+#include <webkit2/webkit2.h>
 
 typedef struct {
 	char *title;
@@ -14,20 +16,22 @@ typedef struct {
 	void *closed_id;
 } OgToastRequest;
 
-typedef struct {
-	GtkWidget *card;
-	char *open_url;
-	void *closed_id;
-	int *closed_flag;
-} OgToastCard;
-
-/* Один хост на все уведомления: вертикальная стопка + скролл при переполнении. */
 static struct {
 	GtkWidget *window;
-	GtkWidget *scroll;
-	GtkWidget *list;
+	WebKitWebView *view;
+	int ready;
 	int card_count;
+	GHashTable *closed_by_id; /* id string → closed_id */
+	GList *pending; /* OgToastRequest* до ready */
+	int pending_ticks;
+	guint pending_watch_id;
 } g_host;
+
+static const gint k_margin_x = 20;
+static const gint k_margin_y = 64;
+static const gint k_margin_top = 48;
+static const gint k_stack_width = 360;
+static const gint k_min_height = 48;
 
 static void free_request(OgToastRequest *req) {
 	if (req == NULL) {
@@ -39,310 +43,41 @@ static void free_request(OgToastRequest *req) {
 	g_free(req);
 }
 
-static void finish_close(OgToastCard *state) {
-	if (state == NULL || state->closed_flag == NULL || *(state->closed_flag)) {
-		return;
+static char *json_quote(const char *s) {
+	GString *out = g_string_new("\"");
+	if (s == NULL) {
+		s = "";
 	}
-	*(state->closed_flag) = 1;
-	ogGoToastClosed(state->closed_id);
-}
-
-static void host_clear_if_empty(void);
-static void host_relayout(void);
-
-static gboolean host_relayout_idle(gpointer data) {
-	(void)data;
-	if (g_host.window != NULL) {
-		host_relayout();
-	}
-	return G_SOURCE_REMOVE;
-}
-
-static void on_card_destroy(GtkWidget *widget, gpointer user_data) {
-	OgToastCard *state = (OgToastCard *)user_data;
-	(void)widget;
-	finish_close(state);
-	if (g_host.card_count > 0) {
-		g_host.card_count--;
-	}
-	if (state != NULL) {
-		g_free(state->open_url);
-		g_free(state->closed_flag);
-		g_free(state);
-	}
-	host_clear_if_empty();
-	/* После destroy размер пересчитываем на idle — иначе окно «висит» со старой высотой. */
-	if (g_host.window != NULL) {
-		g_idle_add(host_relayout_idle, NULL);
-	}
-}
-
-static void on_close_clicked(GtkButton *button, gpointer user_data) {
-	OgToastCard *state = (OgToastCard *)user_data;
-	(void)button;
-	if (state != NULL && state->card != NULL) {
-		gtk_widget_destroy(state->card);
-	}
-}
-
-static void on_open_clicked(GtkButton *button, gpointer user_data) {
-	OgToastCard *state = (OgToastCard *)user_data;
-	(void)button;
-	if (state == NULL || state->open_url == NULL || state->open_url[0] == '\0') {
-		return;
-	}
-	GError *error = NULL;
-	if (!g_app_info_launch_default_for_uri(state->open_url, NULL, &error)) {
-		g_warning("не удалось открыть URL: %s", error != NULL ? error->message : "unknown");
-		if (error != NULL) {
-			g_error_free(error);
+	for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; p++) {
+		switch (*p) {
+		case '\\':
+		case '"':
+			g_string_append_c(out, '\\');
+			g_string_append_c(out, (char)*p);
+			break;
+		case '\n':
+			g_string_append(out, "\\n");
+			break;
+		case '\r':
+			g_string_append(out, "\\r");
+			break;
+		case '\t':
+			g_string_append(out, "\\t");
+			break;
+		default:
+			if (*p < 0x20) {
+				g_string_append_printf(out, "\\u%04x", *p);
+			} else {
+				g_string_append_c(out, (char)*p);
+			}
+			break;
 		}
 	}
+	g_string_append_c(out, '"');
+	return g_string_free(out, FALSE);
 }
 
-G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-static void set_bg(GtkWidget *widget, double r, double g, double b) {
-	GdkRGBA color = {r, g, b, 1.0};
-	gtk_widget_override_background_color(widget, GTK_STATE_FLAG_NORMAL, &color);
-	gtk_widget_override_background_color(widget, GTK_STATE_FLAG_PRELIGHT, &color);
-	gtk_widget_override_background_color(widget, GTK_STATE_FLAG_ACTIVE, &color);
-}
-
-static void set_fg(GtkWidget *widget, double r, double g, double b) {
-	GdkRGBA color = {r, g, b, 1.0};
-	gtk_widget_override_color(widget, GTK_STATE_FLAG_NORMAL, &color);
-	gtk_widget_override_color(widget, GTK_STATE_FLAG_PRELIGHT, &color);
-	gtk_widget_override_color(widget, GTK_STATE_FLAG_ACTIVE, &color);
-}
-
-static void set_font(GtkWidget *widget, const char *family, int size_pt, int bold) {
-	PangoFontDescription *font = pango_font_description_new();
-	pango_font_description_set_family(font, family);
-	pango_font_description_set_size(font, size_pt * PANGO_SCALE);
-	if (bold) {
-		pango_font_description_set_weight(font, PANGO_WEIGHT_BOLD);
-	}
-	gtk_widget_override_font(widget, font);
-	pango_font_description_free(font);
-}
-G_GNUC_END_IGNORE_DEPRECATIONS
-
-static GtkWidget *make_panel(void) {
-	GtkWidget *panel = gtk_event_box_new();
-	gtk_event_box_set_visible_window(GTK_EVENT_BOX(panel), TRUE);
-	return panel;
-}
-
-static void set_widget_cursor(GtkWidget *widget, GdkCursorType type) {
-	GdkWindow *win = gtk_widget_get_window(widget);
-	if (win == NULL) {
-		return;
-	}
-	GdkCursor *cursor = gdk_cursor_new_for_display(gdk_window_get_display(win), type);
-	if (cursor == NULL) {
-		return;
-	}
-	gdk_window_set_cursor(win, cursor);
-	g_object_unref(cursor);
-}
-
-static void clear_widget_cursor(GtkWidget *widget) {
-	GdkWindow *win = gtk_widget_get_window(widget);
-	if (win != NULL) {
-		gdk_window_set_cursor(win, NULL);
-	}
-}
-
-static gboolean on_hand_enter(GtkWidget *widget, GdkEventCrossing *event, gpointer user_data) {
-	(void)user_data;
-	if (event != NULL && event->detail == GDK_NOTIFY_INFERIOR) {
-		return FALSE;
-	}
-	set_widget_cursor(widget, GDK_HAND2);
-	return FALSE;
-}
-
-static gboolean on_hand_leave(GtkWidget *widget, GdkEventCrossing *event, gpointer user_data) {
-	(void)user_data;
-	if (event != NULL && event->detail == GDK_NOTIFY_INFERIOR) {
-		return FALSE;
-	}
-	clear_widget_cursor(widget);
-	return FALSE;
-}
-
-static void apply_hand_on_hover(GtkWidget *widget) {
-	gtk_widget_add_events(widget, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
-	g_signal_connect(widget, "enter-notify-event", G_CALLBACK(on_hand_enter), NULL);
-	g_signal_connect(widget, "leave-notify-event", G_CALLBACK(on_hand_leave), NULL);
-}
-
-static void on_realize_default_cursor(GtkWidget *widget, gpointer user_data) {
-	(void)user_data;
-	set_widget_cursor(widget, GDK_LEFT_PTR);
-}
-
-static void apply_default_cursor(GtkWidget *widget) {
-	if (gtk_widget_get_realized(widget)) {
-		on_realize_default_cursor(widget, NULL);
-	} else {
-		g_signal_connect(widget, "realize", G_CALLBACK(on_realize_default_cursor), NULL);
-	}
-}
-
-static gboolean on_close_chrome_draw(GtkWidget *widget, cairo_t *cr, gpointer user_data) {
-	(void)user_data;
-	const int hovered = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "hovered"));
-	GtkAllocation alloc;
-	gtk_widget_get_allocation(widget, &alloc);
-	const double cx = alloc.width / 2.0;
-	const double cy = alloc.height / 2.0;
-	const double r = (alloc.width < alloc.height ? alloc.width : alloc.height) / 2.0 - 0.5;
-
-	cairo_arc(cr, cx, cy, r, 0.0, 2.0 * G_PI);
-	if (hovered) {
-		cairo_set_source_rgb(cr, 229.0 / 255.0, 57.0 / 255.0, 53.0 / 255.0);
-		cairo_fill_preserve(cr);
-		cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-	} else {
-		cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.22);
-		cairo_fill_preserve(cr);
-		cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.9);
-	}
-	cairo_set_line_width(cr, 1.2);
-	cairo_stroke(cr);
-
-	const double arm = r * 0.42;
-	cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-	cairo_set_line_width(cr, 2.2);
-	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-	cairo_move_to(cr, cx - arm, cy - arm);
-	cairo_line_to(cr, cx + arm, cy + arm);
-	cairo_move_to(cr, cx + arm, cy - arm);
-	cairo_line_to(cr, cx - arm, cy + arm);
-	cairo_stroke(cr);
-	return FALSE;
-}
-
-static gboolean on_close_enter(GtkWidget *widget, GdkEventCrossing *event, gpointer user_data) {
-	GtkWidget *draw = GTK_WIDGET(user_data);
-	if (event != NULL && event->detail == GDK_NOTIFY_INFERIOR) {
-		return FALSE;
-	}
-	set_widget_cursor(widget, GDK_HAND2);
-	g_object_set_data(G_OBJECT(draw), "hovered", GINT_TO_POINTER(1));
-	gtk_widget_queue_draw(draw);
-	return FALSE;
-}
-
-static gboolean on_close_leave(GtkWidget *widget, GdkEventCrossing *event, gpointer user_data) {
-	GtkWidget *draw = GTK_WIDGET(user_data);
-	if (event != NULL && event->detail == GDK_NOTIFY_INFERIOR) {
-		return FALSE;
-	}
-	clear_widget_cursor(widget);
-	g_object_set_data(G_OBJECT(draw), "hovered", GINT_TO_POINTER(0));
-	gtk_widget_queue_draw(draw);
-	return FALSE;
-}
-
-static void apply_open_fg(GtkWidget *btn, int urgent, int hovered) {
-	if (urgent) {
-		if (hovered) {
-			set_fg(btn, 183.0 / 255.0, 28.0 / 255.0, 28.0 / 255.0);
-		} else {
-			set_fg(btn, 229.0 / 255.0, 57.0 / 255.0, 53.0 / 255.0);
-		}
-	} else if (hovered) {
-		set_fg(btn, 0.0, 74.0 / 255.0, 119.0 / 255.0);
-	} else {
-		set_fg(btn, 0.0, 121.0 / 255.0, 194.0 / 255.0);
-	}
-}
-
-static gboolean on_open_enter(GtkWidget *widget, GdkEventCrossing *event, gpointer user_data) {
-	(void)user_data;
-	if (event != NULL && event->detail == GDK_NOTIFY_INFERIOR) {
-		return FALSE;
-	}
-	const int urgent = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "urgent"));
-	apply_open_fg(widget, urgent, 1);
-	return FALSE;
-}
-
-static gboolean on_open_leave(GtkWidget *widget, GdkEventCrossing *event, gpointer user_data) {
-	(void)user_data;
-	if (event != NULL && event->detail == GDK_NOTIFY_INFERIOR) {
-		return FALSE;
-	}
-	const int urgent = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "urgent"));
-	apply_open_fg(widget, urgent, 0);
-	return FALSE;
-}
-
-static GtkWidget *make_close_button(int urgent) {
-	GtkWidget *btn = gtk_button_new();
-	gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
-	gtk_widget_set_focus_on_click(btn, FALSE);
-	gtk_widget_set_can_focus(btn, FALSE);
-	gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
-	gtk_widget_set_size_request(btn, 28, 28);
-	if (urgent) {
-		set_bg(btn, 229.0 / 255.0, 57.0 / 255.0, 53.0 / 255.0);
-	} else {
-		set_bg(btn, 0.0, 121.0 / 255.0, 194.0 / 255.0);
-	}
-
-	GtkWidget *draw = gtk_drawing_area_new();
-	gtk_widget_set_size_request(draw, 28, 28);
-	gtk_widget_set_halign(draw, GTK_ALIGN_CENTER);
-	gtk_widget_set_valign(draw, GTK_ALIGN_CENTER);
-	g_object_set_data(G_OBJECT(draw), "hovered", GINT_TO_POINTER(0));
-	g_signal_connect(draw, "draw", G_CALLBACK(on_close_chrome_draw), NULL);
-	gtk_container_add(GTK_CONTAINER(btn), draw);
-
-	gtk_widget_add_events(btn, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_BUTTON_PRESS_MASK);
-	g_signal_connect(btn, "enter-notify-event", G_CALLBACK(on_close_enter), draw);
-	g_signal_connect(btn, "leave-notify-event", G_CALLBACK(on_close_leave), draw);
-	return btn;
-}
-
-static gboolean on_status_icon_draw(GtkWidget *widget, cairo_t *cr, gpointer user_data) {
-	const int urgent = GPOINTER_TO_INT(user_data);
-	GtkAllocation alloc;
-	gtk_widget_get_allocation(widget, &alloc);
-	const double side = alloc.width < alloc.height ? alloc.width : alloc.height;
-	const double scale = side / 64.0;
-	cairo_translate(cr, (alloc.width - 64.0 * scale) / 2.0, (alloc.height - 64.0 * scale) / 2.0);
-	cairo_scale(cr, scale, scale);
-
-	cairo_move_to(cr, 32.0, 10.0);
-	cairo_line_to(cr, 54.2, 52.3);
-	cairo_line_to(cr, 9.8, 52.3);
-	cairo_close_path(cr);
-	cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-	cairo_fill(cr);
-
-	if (urgent) {
-		cairo_set_source_rgb(cr, 229.0 / 255.0, 57.0 / 255.0, 53.0 / 255.0);
-	} else {
-		cairo_set_source_rgb(cr, 0.0, 121.0 / 255.0, 194.0 / 255.0);
-	}
-	cairo_rectangle(cr, 29.0, 24.0, 6.0, 16.0);
-	cairo_fill(cr);
-	cairo_arc(cr, 32.0, 46.0, 3.5, 0.0, 2.0 * G_PI);
-	cairo_fill(cr);
-	return FALSE;
-}
-
-static GtkWidget *make_status_icon(int urgent) {
-	GtkWidget *draw = gtk_drawing_area_new();
-	gtk_widget_set_size_request(draw, 28, 28);
-	gtk_widget_set_halign(draw, GTK_ALIGN_CENTER);
-	gtk_widget_set_valign(draw, GTK_ALIGN_CENTER);
-	g_signal_connect(draw, "draw", G_CALLBACK(on_status_icon_draw), GINT_TO_POINTER(urgent));
-	return draw;
-}
+static void inject_toast_now(OgToastRequest *req);
 
 static gboolean get_monitor_geo(GtkWidget *widget, GdkRectangle *geo) {
 	GdkDisplay *display = gtk_widget_get_display(widget);
@@ -365,8 +100,7 @@ static gint max_stack_height(GtkWidget *widget) {
 	if (!get_monitor_geo(widget, &geo)) {
 		return 480;
 	}
-	/* Выше панели задач и с запасом сверху; не больше ~55% экрана. */
-	const gint by_margin = geo.height - 64 - 48;
+	const gint by_margin = geo.height - k_margin_y - k_margin_top;
 	const gint by_ratio = (gint)(geo.height * 0.55);
 	gint max_h = by_margin < by_ratio ? by_margin : by_ratio;
 	if (max_h < 160) {
@@ -375,12 +109,6 @@ static gint max_stack_height(GtkWidget *widget) {
 	return max_h;
 }
 
-static const gint k_margin_x = 20;
-static const gint k_margin_y = 64;  /* низ: выше панели Fly */
-static const gint k_margin_top = 48;
-static const gint k_stack_width = 340;
-
-/* Нижний край окна всегда на margin_y от низа экрана — стопка растёт вверх. */
 static void host_position_with_size(gint width, gint height) {
 	if (g_host.window == NULL) {
 		return;
@@ -392,7 +120,7 @@ static void host_position_with_size(gint width, gint height) {
 	if (width <= 0) {
 		width = k_stack_width;
 	}
-	if (height <= 0) {
+	if (height < 1) {
 		height = 1;
 	}
 	const gint bottom = geo.y + geo.height - k_margin_y;
@@ -408,354 +136,251 @@ static void host_position_with_size(gint width, gint height) {
 	if (x < geo.x + k_margin_x) {
 		x = geo.x + k_margin_x;
 	}
+	/* На Wayland resize/move часто игнорятся — size_request на окно и WebView обязателен. */
+	if (g_host.view != NULL) {
+		gtk_widget_set_size_request(GTK_WIDGET(g_host.view), width, height);
+	}
+	gtk_widget_set_size_request(g_host.window, width, height);
+	gtk_window_set_default_size(GTK_WINDOW(g_host.window), width, height);
+	gtk_window_resize(GTK_WINDOW(g_host.window), width, height);
 	gtk_window_move(GTK_WINDOW(g_host.window), x, y);
+	gtk_window_present(GTK_WINDOW(g_host.window));
 }
 
-static void host_scroll_to_bottom(void) {
-	if (g_host.scroll == NULL) {
+static void host_hide_if_empty(void) {
+	if (g_host.window == NULL || g_host.card_count > 0) {
 		return;
 	}
-	GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(g_host.scroll));
-	if (adj == NULL) {
+	gtk_widget_hide(g_host.window);
+}
+
+static void flush_pending_toasts(void) {
+	GList *list = g_host.pending;
+	g_host.pending = NULL;
+	for (GList *it = list; it != NULL; it = it->next) {
+		inject_toast_now((OgToastRequest *)it->data);
+	}
+	g_list_free(list);
+}
+
+static void mark_host_ready(void) {
+	if (g_host.ready) {
+		flush_pending_toasts();
 		return;
 	}
-	const gdouble upper = gtk_adjustment_get_upper(adj);
-	const gdouble page = gtk_adjustment_get_page_size(adj);
-	gtk_adjustment_set_value(adj, upper > page ? upper - page : 0);
+	g_host.ready = 1;
+	flush_pending_toasts();
 }
 
-/* Высота карточки по ширине стопки: без for_width label wrap даёт заниженную высоту. */
-static gint card_preferred_height(GtkWidget *card) {
-	gint nat = 0;
-	const gint width = k_stack_width - 10;
-	gtk_widget_get_preferred_height_for_width(card, width, NULL, &nat);
-	if (nat <= 0) {
-		gtk_widget_get_preferred_height(card, NULL, &nat);
-	}
-	return nat > 0 ? nat : 0;
-}
-
-/* Высота по карточкам, не по allocation viewport — иначе после закрытий nat «залипает» на 55%. */
-static gint list_content_height(GtkWidget *list) {
-	if (list == NULL) {
-		return 0;
-	}
-	const gint spacing = gtk_box_get_spacing(GTK_BOX(list));
-	gint total = 0;
-	gint visible = 0;
-	GList *children = gtk_container_get_children(GTK_CONTAINER(list));
-	for (GList *it = children; it != NULL; it = it->next) {
-		GtkWidget *child = GTK_WIDGET(it->data);
-		if (!gtk_widget_get_visible(child)) {
-			continue;
-		}
-		total += card_preferred_height(child);
-		visible++;
-	}
-	g_list_free(children);
-	if (visible > 1) {
-		total += spacing * (visible - 1);
-	}
-	return total;
-}
-
-static void host_relayout(void) {
-	if (g_host.window == NULL || g_host.scroll == NULL || g_host.list == NULL) {
+static void finish_close_id(const char *id) {
+	if (id == NULL || id[0] == '\0' || g_host.closed_by_id == NULL) {
 		return;
 	}
-
-	/* Сбросить жёсткую высоту, иначе после закрытия карточки окно не сжимается. */
-	gtk_widget_set_size_request(g_host.scroll, k_stack_width, -1);
-	gtk_widget_set_size_request(g_host.window, k_stack_width, -1);
-	gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(g_host.scroll), 0);
-	gtk_widget_queue_resize(g_host.list);
-	while (gtk_events_pending()) {
-		gtk_main_iteration_do(FALSE);
+	gpointer closed_id = g_hash_table_lookup(g_host.closed_by_id, id);
+	if (closed_id == NULL) {
+		return;
 	}
+	g_hash_table_remove(g_host.closed_by_id, id);
+	if (g_host.card_count > 0) {
+		g_host.card_count--;
+	}
+	ogGoToastClosed(closed_id);
+	host_hide_if_empty();
+}
 
-	gint nat = list_content_height(g_host.list);
-	GdkRectangle geo;
-	gint height = nat > 0 ? nat : 1;
-	gint max_h = max_stack_height(g_host.window);
-	if (get_monitor_geo(g_host.window, &geo)) {
-		const gint available = geo.height - k_margin_y - k_margin_top;
-		if (available > 0 && max_h > available) {
-			max_h = available;
+static void open_url(const char *url) {
+	if (url == NULL || url[0] == '\0') {
+		return;
+	}
+	GError *error = NULL;
+	if (!g_app_info_launch_default_for_uri(url, NULL, &error)) {
+		g_warning("не удалось открыть URL: %s", error != NULL ? error->message : "unknown");
+		if (error != NULL) {
+			g_error_free(error);
 		}
 	}
-	const int need_scroll = height > max_h;
-	if (need_scroll) {
-		height = max_h;
-	}
+}
 
-	/* Скролл только когда стопка реально выше потолка — не на одном коротком тосте. */
-	gtk_scrolled_window_set_policy(
-		GTK_SCROLLED_WINDOW(g_host.scroll),
-		GTK_POLICY_NEVER,
-		need_scroll ? GTK_POLICY_AUTOMATIC : GTK_POLICY_NEVER
-	);
-	gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(g_host.scroll), max_h);
-	gtk_widget_set_size_request(g_host.scroll, k_stack_width, height);
-	gtk_widget_set_size_request(g_host.window, k_stack_width, height);
-	gtk_window_resize(GTK_WINDOW(g_host.window), k_stack_width, height);
-	while (gtk_events_pending()) {
-		gtk_main_iteration_do(FALSE);
+static void handle_native_payload(const char *msg) {
+	if (msg == NULL || msg[0] == '\0') {
+		return;
 	}
-	host_position_with_size(k_stack_width, height);
-	if (need_scroll) {
-		host_scroll_to_bottom();
+	g_message("toast native: %s", msg);
+	if (g_strcmp0(msg, "ready") == 0) {
+		mark_host_ready();
+	} else if (g_strcmp0(msg, "empty") == 0) {
+		g_host.card_count = 0;
+		host_hide_if_empty();
+	} else if (g_str_has_prefix(msg, "close\t")) {
+		finish_close_id(msg + 6);
+	} else if (g_str_has_prefix(msg, "open\t")) {
+		open_url(msg + 5);
+	} else if (g_str_has_prefix(msg, "resize\t")) {
+		int width = k_stack_width;
+		int height = k_min_height;
+		int need_scroll = 0;
+		if (sscanf(msg + 7, "%d\t%d\t%d", &width, &height, &need_scroll) >= 2) {
+			(void)need_scroll;
+			/* Отсекаем мусорные 1–2px до первой нормальной вёрстки. */
+			if (g_host.window != NULL && g_host.card_count > 0 && height >= k_min_height) {
+				gtk_widget_show_all(g_host.window);
+				host_position_with_size(width, height);
+			}
+		}
 	}
+}
+
+/* Документация WebKitGTK: аргумент — WebKitJavascriptResult (webkit2gtk-4.0/4.1). */
+static void on_native_message(
+	WebKitUserContentManager *manager,
+	WebKitJavascriptResult *js_result,
+	gpointer user_data
+) {
+	(void)manager;
+	(void)user_data;
+	if (js_result == NULL) {
+		return;
+	}
+	JSCValue *value = webkit_javascript_result_get_js_value(js_result);
+	if (value == NULL || !jsc_value_is_string(value)) {
+		return;
+	}
+	char *msg = jsc_value_to_string(value);
+	handle_native_payload(msg);
+	g_free(msg);
+}
+
+static gboolean on_decide_policy(
+	WebKitWebView *web_view,
+	WebKitPolicyDecision *decision,
+	WebKitPolicyDecisionType decision_type,
+	gpointer user_data
+) {
+	(void)web_view;
+	(void)user_data;
+	if (decision_type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
+		webkit_policy_decision_ignore(decision);
+		return TRUE;
+	}
+	if (decision_type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
+		WebKitNavigationPolicyDecision *nav = WEBKIT_NAVIGATION_POLICY_DECISION(decision);
+		WebKitNavigationAction *action = webkit_navigation_policy_decision_get_navigation_action(nav);
+		WebKitURIRequest *request = webkit_navigation_action_get_request(action);
+		const gchar *uri = request != NULL ? webkit_uri_request_get_uri(request) : NULL;
+		if (uri != NULL && (g_str_has_prefix(uri, "http:") || g_str_has_prefix(uri, "https:"))) {
+			webkit_policy_decision_ignore(decision);
+			return TRUE;
+		}
+		/* file:/about:/data: — явный use по документации decide-policy. */
+		webkit_policy_decision_use(decision);
+		return TRUE;
+	}
+	return FALSE;
 }
 
 static void on_host_destroy(GtkWidget *widget, gpointer user_data) {
 	(void)widget;
 	(void)user_data;
-	g_host.window = NULL;
-	g_host.scroll = NULL;
-	g_host.list = NULL;
-	g_host.card_count = 0;
-}
-
-static void host_clear_if_empty(void) {
-	if (g_host.window == NULL || g_host.card_count > 0) {
-		return;
-	}
-	gtk_widget_destroy(g_host.window);
-}
-
-static void ensure_host(void) {
-	if (g_host.window != NULL) {
-		return;
-	}
-
-	GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-	gtk_window_set_title(GTK_WINDOW(window), "Сервис уведомлений");
-	gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
-	gtk_window_set_keep_above(GTK_WINDOW(window), TRUE);
-	gtk_window_set_skip_taskbar_hint(GTK_WINDOW(window), TRUE);
-	gtk_window_set_skip_pager_hint(GTK_WINDOW(window), TRUE);
-	gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
-	gtk_window_set_type_hint(GTK_WINDOW(window), GDK_WINDOW_TYPE_HINT_NOTIFICATION);
-	gtk_widget_set_size_request(window, k_stack_width, -1);
-	/* Фон панели чуть темнее карточек — между ними виден разрыв. */
-	set_bg(window, 220.0 / 255.0, 230.0 / 255.0, 237.0 / 255.0);
-
-	GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
-	gtk_widget_set_name(scroll, "toast-stack-scroll");
-	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-	gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(scroll), GTK_SHADOW_NONE);
-	/* Обычный скролл всегда на месте — overlay виден только при наведении. */
-	gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(scroll), FALSE);
-	gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scroll), FALSE);
-	gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), FALSE);
-	gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(scroll), k_stack_width);
-
-	/* spacing = разрыв между карточками; valign END — стопка прижата к низу панели. */
-	GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-	gtk_widget_set_valign(list, GTK_ALIGN_END);
-	gtk_widget_set_halign(list, GTK_ALIGN_FILL);
-	gtk_widget_set_vexpand(list, FALSE);
-	gtk_widget_set_hexpand(list, FALSE);
-	gtk_container_add(GTK_CONTAINER(scroll), list);
-	gtk_container_add(GTK_CONTAINER(window), scroll);
-
-	g_signal_connect(window, "destroy", G_CALLBACK(on_host_destroy), NULL);
-	apply_default_cursor(window);
-
-	g_host.window = window;
-	g_host.scroll = scroll;
-	g_host.list = list;
-	g_host.card_count = 0;
-}
-
-static GtkWidget *build_card(OgToastRequest *req, OgToastCard *state) {
-	const int urgent = req->urgent ? 1 : 0;
-
-	/* Рамка 1px цветом шапки через border-width контейнера. */
-	GtkWidget *frame = make_panel();
-	if (urgent) {
-		set_bg(frame, 229.0 / 255.0, 57.0 / 255.0, 53.0 / 255.0);
-	} else {
-		set_bg(frame, 0.0, 121.0 / 255.0, 194.0 / 255.0);
-	}
-	gtk_container_set_border_width(GTK_CONTAINER(frame), 1);
-	gtk_widget_set_hexpand(frame, FALSE);
-	gtk_widget_set_size_request(frame, k_stack_width - 10, -1);
-
-	GtkWidget *root = make_panel();
-	set_bg(root, 1.0, 1.0, 1.0);
-	GtkWidget *root_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-	gtk_container_add(GTK_CONTAINER(root), root_box);
-	gtk_container_add(GTK_CONTAINER(frame), root);
-
-	GtkWidget *head = make_panel();
-	if (urgent) {
-		set_bg(head, 229.0 / 255.0, 57.0 / 255.0, 53.0 / 255.0);
-	} else {
-		set_bg(head, 0.0, 121.0 / 255.0, 194.0 / 255.0);
-	}
-	GtkWidget *head_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-	gtk_widget_set_margin_start(head_box, 10);
-	gtk_widget_set_margin_end(head_box, 10);
-	gtk_widget_set_margin_top(head_box, 8);
-	gtk_widget_set_margin_bottom(head_box, 8);
-	gtk_container_add(GTK_CONTAINER(head), head_box);
-
-	GtkWidget *status_icon = make_status_icon(urgent);
-	const char *title_text = (req->title != NULL && req->title[0] != '\0') ? req->title : "Уведомление";
-	GtkWidget *title = gtk_label_new(title_text);
-	gtk_label_set_line_wrap(GTK_LABEL(title), TRUE);
-	gtk_label_set_line_wrap_mode(GTK_LABEL(title), PANGO_WRAP_WORD_CHAR);
-	gtk_label_set_max_width_chars(GTK_LABEL(title), 26);
-	gtk_label_set_xalign(GTK_LABEL(title), 0.0);
-	gtk_widget_set_halign(title, GTK_ALIGN_FILL);
-	gtk_widget_set_valign(title, GTK_ALIGN_CENTER);
-	set_fg(title, 1.0, 1.0, 1.0);
-	set_font(title, "HeliosCond", 14, 1);
-
-	GtkWidget *close_btn = make_close_button(urgent);
-	gtk_box_pack_start(GTK_BOX(head_box), status_icon, FALSE, FALSE, 0);
-	gtk_box_pack_start(GTK_BOX(head_box), title, TRUE, TRUE, 0);
-	gtk_box_pack_end(GTK_BOX(head_box), close_btn, FALSE, FALSE, 0);
-
-	GtkWidget *content = make_panel();
-	set_bg(content, 1.0, 1.0, 1.0);
-	GtkWidget *content_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-	gtk_widget_set_margin_start(content_box, 12);
-	gtk_widget_set_margin_end(content_box, 12);
-	gtk_widget_set_margin_top(content_box, 0);
-	gtk_widget_set_margin_bottom(content_box, 0);
-	gtk_container_add(GTK_CONTAINER(content), content_box);
-
-	const char *body_text = (req->body != NULL && req->body[0] != '\0') ? req->body : "—";
-	GtkWidget *body = gtk_label_new(body_text);
-	gtk_label_set_line_wrap(GTK_LABEL(body), TRUE);
-	gtk_label_set_line_wrap_mode(GTK_LABEL(body), PANGO_WRAP_WORD_CHAR);
-	gtk_label_set_width_chars(GTK_LABEL(body), 36);
-	gtk_label_set_max_width_chars(GTK_LABEL(body), 36);
-	gtk_label_set_xalign(GTK_LABEL(body), 0.0);
-	gtk_widget_set_halign(body, GTK_ALIGN_FILL);
-	set_fg(body, 92.0 / 255.0, 107.0 / 255.0, 115.0 / 255.0);
-	set_font(body, "HeliosCond", 13, 0);
-
-	/* Верх/низ content симметрично через spacer — margin в scrolled window обрезается. */
-	GtkWidget *pad_top = gtk_event_box_new();
-	gtk_widget_set_size_request(pad_top, -1, 10);
-	set_bg(pad_top, 1.0, 1.0, 1.0);
-	gtk_box_pack_start(GTK_BOX(content_box), pad_top, FALSE, FALSE, 0);
-	gtk_box_pack_start(GTK_BOX(content_box), body, FALSE, FALSE, 0);
-
-	if (state->open_url != NULL && state->open_url[0] != '\0') {
-		GtkWidget *open_btn = gtk_button_new_with_label("Подробности");
-		gtk_button_set_relief(GTK_BUTTON(open_btn), GTK_RELIEF_NONE);
-		gtk_widget_set_can_focus(open_btn, FALSE);
-		gtk_widget_set_halign(open_btn, GTK_ALIGN_START);
-		set_bg(open_btn, 1.0, 1.0, 1.0);
-		g_object_set_data(G_OBJECT(open_btn), "urgent", GINT_TO_POINTER(urgent));
-		apply_open_fg(open_btn, urgent, 0);
-		set_font(open_btn, "HeliosCond", 12, 1);
-		apply_hand_on_hover(open_btn);
-		g_signal_connect(open_btn, "enter-notify-event", G_CALLBACK(on_open_enter), NULL);
-		g_signal_connect(open_btn, "leave-notify-event", G_CALLBACK(on_open_leave), NULL);
-		g_signal_connect(open_btn, "clicked", G_CALLBACK(on_open_clicked), state);
-		gtk_box_pack_start(GTK_BOX(content_box), open_btn, FALSE, FALSE, 0);
-	}
-
-	GtkWidget *pad_bottom = gtk_event_box_new();
-	gtk_widget_set_size_request(pad_bottom, -1, 10);
-	set_bg(pad_bottom, 1.0, 1.0, 1.0);
-	gtk_box_pack_start(GTK_BOX(content_box), pad_bottom, FALSE, FALSE, 0);
-
-	gtk_box_pack_start(GTK_BOX(root_box), head, FALSE, FALSE, 0);
-	gtk_box_pack_start(GTK_BOX(root_box), content, FALSE, FALSE, 0);
-
-	g_signal_connect(close_btn, "clicked", G_CALLBACK(on_close_clicked), state);
-	g_signal_connect(frame, "destroy", G_CALLBACK(on_card_destroy), state);
-	return frame;
-}
-
-static gboolean show_idle(gpointer data) {
-	OgToastRequest *req = (OgToastRequest *)data;
-	ensure_host();
-
-	OgToastCard *state = g_new0(OgToastCard, 1);
-	state->open_url = req->open_url;
-	req->open_url = NULL;
-	state->closed_id = req->closed_id;
-	state->closed_flag = g_new0(int, 1);
-
-	GtkWidget *card = build_card(req, state);
-	state->card = card;
-	gtk_box_pack_start(GTK_BOX(g_host.list), card, FALSE, FALSE, 0);
-	g_host.card_count++;
-
-	gtk_widget_show_all(g_host.window);
-	host_relayout();
-
-	free_request(req);
-	return G_SOURCE_REMOVE;
-}
-
-/* Отдельный CSS только для скролла — если Fly его отвергнет, карточки не пострадают. */
-static void load_scrollbar_css(void) {
-	GtkCssProvider *provider = gtk_css_provider_new();
-	const char *css =
-		"#toast-stack-scroll scrollbar {"
-		"  background-color: rgba(0, 74, 119, 0.06);"
-		"  border: none;"
-		"  min-width: 10px;"
-		"}"
-		"#toast-stack-scroll scrollbar.vertical {"
-		"  min-width: 10px;"
-		"  padding: 2px;"
-		"}"
-		"#toast-stack-scroll scrollbar trough {"
-		"  background-color: rgba(0, 74, 119, 0.08);"
-		"  border: none;"
-		"  border-radius: 6px;"
-		"}"
-		"#toast-stack-scroll scrollbar slider {"
-		"  background-color: rgba(0, 74, 119, 0.45);"
-		"  border: none;"
-		"  border-radius: 6px;"
-		"  min-width: 8px;"
-		"  min-height: 32px;"
-		"  margin: 0;"
-		"}"
-		"#toast-stack-scroll scrollbar slider:hover {"
-		"  background-color: rgba(0, 74, 119, 0.65);"
-		"}"
-		"#toast-stack-scroll scrollbar slider:active {"
-		"  background-color: rgba(0, 74, 119, 0.8);"
-		"}"
-		"#toast-stack-scroll scrollbar button {"
-		"  min-height: 0;"
-		"  min-width: 0;"
-		"  padding: 0;"
-		"  border: none;"
-		"  background-color: transparent;"
-		"  background-image: none;"
-		"  opacity: 0;"
-		"}";
-
-	GError *error = NULL;
-	if (!gtk_css_provider_load_from_data(provider, css, -1, &error)) {
-		g_warning("scrollbar css: %s", error != NULL ? error->message : "unknown");
-		if (error != NULL) {
-			g_error_free(error);
+	if (g_host.closed_by_id != NULL) {
+		GHashTableIter iter;
+		gpointer key = NULL;
+		gpointer value = NULL;
+		g_hash_table_iter_init(&iter, g_host.closed_by_id);
+		while (g_hash_table_iter_next(&iter, &key, &value)) {
+			ogGoToastClosed(value);
 		}
-		g_object_unref(provider);
-		return;
+		g_hash_table_remove_all(g_host.closed_by_id);
 	}
-	GdkScreen *screen = gdk_screen_get_default();
-	if (screen != NULL) {
-		gtk_style_context_add_provider_for_screen(
-			screen,
-			GTK_STYLE_PROVIDER(provider),
-			GTK_STYLE_PROVIDER_PRIORITY_USER
-		);
+	g_host.window = NULL;
+	g_host.view = NULL;
+	g_host.ready = 0;
+	g_host.card_count = 0;
+	if (g_host.pending_watch_id != 0) {
+		g_source_remove(g_host.pending_watch_id);
+		g_host.pending_watch_id = 0;
 	}
-	g_object_unref(provider);
+	if (g_host.pending != NULL) {
+		for (GList *it = g_host.pending; it != NULL; it = it->next) {
+			OgToastRequest *req = (OgToastRequest *)it->data;
+			ogGoToastClosed(req->closed_id);
+			free_request(req);
+		}
+		g_list_free(g_host.pending);
+		g_host.pending = NULL;
+	}
+}
+
+static char *find_toast_html_path(void) {
+	const char *dirs[] = {
+		"/usr/share/officenotifications",
+		"packaging",
+		".",
+		NULL,
+	};
+	for (int i = 0; dirs[i] != NULL; i++) {
+		char *path = g_build_filename(dirs[i], "toast-ui.html", NULL);
+		if (g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+			if (!g_path_is_absolute(path)) {
+				char *cwd = g_get_current_dir();
+				char *abs = g_build_filename(cwd, path, NULL);
+				g_free(cwd);
+				g_free(path);
+				return abs;
+			}
+			return path;
+		}
+		g_free(path);
+	}
+	return NULL;
+}
+
+static void on_load_changed(WebKitWebView *web_view, WebKitLoadEvent load_event, gpointer user_data) {
+	(void)user_data;
+	const char *name = "?";
+	switch (load_event) {
+	case WEBKIT_LOAD_STARTED:
+		name = "STARTED";
+		break;
+	case WEBKIT_LOAD_REDIRECTED:
+		name = "REDIRECTED";
+		break;
+	case WEBKIT_LOAD_COMMITTED:
+		name = "COMMITTED";
+		break;
+	case WEBKIT_LOAD_FINISHED:
+		name = "FINISHED";
+		break;
+	}
+	g_message(
+		"toast load-changed: %s uri=%s",
+		name,
+		webkit_web_view_get_uri(web_view) != NULL ? webkit_web_view_get_uri(web_view) : "(null)"
+	);
+	if (load_event == WEBKIT_LOAD_FINISHED) {
+		mark_host_ready();
+		/* Хост нужен mapped для web-process; до карточки прячем, чтобы не мигала полоска. */
+		if (g_host.card_count == 0 && g_host.window != NULL) {
+			gtk_widget_hide(g_host.window);
+		}
+	}
+}
+
+static gboolean on_load_failed(
+	WebKitWebView *web_view,
+	WebKitLoadEvent load_event,
+	gchar *failing_uri,
+	GError *error,
+	gpointer user_data
+) {
+	(void)web_view;
+	(void)load_event;
+	(void)user_data;
+	g_warning(
+		"toast-ui.html load failed (%s): %s",
+		failing_uri != NULL ? failing_uri : "?",
+		error != NULL ? error->message : "unknown"
+	);
+	return FALSE;
 }
 
 static void load_helios_fonts(void) {
@@ -794,12 +419,276 @@ static void load_helios_fonts(void) {
 	g_warning("шрифт HeliosCond не найден — будет системный sans-serif");
 }
 
+/*
+ * Документация WebKitGTK set_background_color:
+ * RGBA visual + app-paintable на родителе до realize; без своего draw,
+ * который затирает дочерний WebView.
+ */
+static void ensure_host(void) {
+	if (g_host.window != NULL) {
+		return;
+	}
+	if (g_host.closed_by_id == NULL) {
+		g_host.closed_by_id = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	}
+
+	GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+	gtk_window_set_title(GTK_WINDOW(window), "Сервис уведомлений");
+	gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
+	gtk_window_set_keep_above(GTK_WINDOW(window), TRUE);
+	gtk_window_set_skip_taskbar_hint(GTK_WINDOW(window), TRUE);
+	gtk_window_set_skip_pager_hint(GTK_WINDOW(window), TRUE);
+	gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
+	/* UTILITY+keep_above надёжнее NOTIFICATION: на Wayland NOTIFICATION часто не рисуют. */
+	gtk_window_set_type_hint(GTK_WINDOW(window), GDK_WINDOW_TYPE_HINT_UTILITY);
+	gtk_window_set_accept_focus(GTK_WINDOW(window), FALSE);
+	gtk_window_set_focus_on_map(GTK_WINDOW(window), FALSE);
+
+	/*
+	 * Прозрачность по документации WebKitGTK set_background_color:
+	 * RGBA visual + app-paintable до realize; HW accel остаётся NEVER (иначе снова чёрный экран).
+	 */
+	GdkScreen *screen = gtk_widget_get_screen(window);
+	GdkVisual *rgba_visual = screen != NULL ? gdk_screen_get_rgba_visual(screen) : NULL;
+	if (rgba_visual != NULL) {
+		gtk_widget_set_visual(window, rgba_visual);
+		gtk_widget_set_app_paintable(window, TRUE);
+	} else {
+		g_warning("нет RGBA visual — вокруг карточки останется непрозрачный фон");
+	}
+
+#if WEBKIT_CHECK_VERSION(2, 26, 0)
+	webkit_web_context_set_sandbox_enabled(webkit_web_context_get_default(), FALSE);
+#endif
+
+	WebKitUserContentManager *manager = webkit_user_content_manager_new();
+	/*
+	 * Документация register_script_message_handler:
+	 * сначала connect к script-message-received::name, потом register.
+	 */
+	g_signal_connect(manager, "script-message-received::native", G_CALLBACK(on_native_message), NULL);
+	if (!webkit_user_content_manager_register_script_message_handler(manager, "native")) {
+		g_warning("не удалось зарегистрировать script message handler native");
+	}
+
+	WebKitWebView *view = WEBKIT_WEB_VIEW(webkit_web_view_new_with_user_content_manager(manager));
+	WebKitSettings *settings = webkit_web_view_get_settings(view);
+	webkit_settings_set_enable_fullscreen(settings, FALSE);
+	webkit_settings_set_javascript_can_open_windows_automatically(settings, FALSE);
+#if WEBKIT_CHECK_VERSION(2, 16, 0)
+	webkit_settings_set_hardware_acceleration_policy(settings, WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
+#endif
+	{
+		GdkRGBA transparent = {0.0, 0.0, 0.0, 0.0};
+		webkit_web_view_set_background_color(view, &transparent);
+	}
+	g_object_unref(manager);
+
+	g_signal_connect(view, "decide-policy", G_CALLBACK(on_decide_policy), NULL);
+	g_signal_connect(view, "load-changed", G_CALLBACK(on_load_changed), NULL);
+	g_signal_connect(view, "load-failed", G_CALLBACK(on_load_failed), NULL);
+	gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+	g_signal_connect(window, "destroy", G_CALLBACK(on_host_destroy), NULL);
+
+	g_host.window = window;
+	g_host.view = view;
+	g_host.ready = 0;
+	g_host.card_count = 0;
+
+	/* Короткий map 1×1, чтобы web-process стартовал; после FINISHED спрячем. */
+	gtk_widget_set_size_request(window, 1, 1);
+	gtk_window_resize(GTK_WINDOW(window), 1, 1);
+	gtk_widget_show_all(window);
+	host_position_with_size(1, 1);
+
+	char *html_path = find_toast_html_path();
+	if (html_path != NULL) {
+		char *uri = g_filename_to_uri(html_path, NULL, NULL);
+		g_message("toast load_uri: %s", uri != NULL ? uri : html_path);
+		if (uri != NULL) {
+			webkit_web_view_load_uri(view, uri);
+			g_free(uri);
+		} else {
+			g_warning("не удалось собрать file:// для %s", html_path);
+		}
+		g_free(html_path);
+	} else {
+		g_warning("не найден toast-ui.html");
+		webkit_web_view_load_html(
+			view,
+			"<!DOCTYPE html><html><body style=\"background:transparent\">"
+			"<script>"
+			"window.ogToastAdd=function(){};"
+			"window.ogToastSetMaxHeight=function(){};"
+			"if(window.webkit&&webkit.messageHandlers.native)"
+			"webkit.messageHandlers.native.postMessage('ready');"
+			"</script></body></html>",
+			"about:blank"
+		);
+	}
+}
+
+/* Размер окна берём из возвращаемого значения JS — поддерживаемый путь evaluate_javascript. */
+static void on_inject_js_finished(GObject *object, GAsyncResult *result, gpointer user_data) {
+	(void)user_data;
+	GError *error = NULL;
+	JSCValue *value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(object), result, &error);
+	if (value == NULL) {
+		g_warning("toast inject JS failed: %s", error != NULL ? error->message : "unknown");
+		if (error != NULL) {
+			g_error_free(error);
+		}
+		if (g_host.window != NULL && g_host.card_count > 0) {
+			gtk_widget_show_all(g_host.window);
+			host_position_with_size(k_stack_width, k_min_height);
+		}
+		return;
+	}
+
+	gint height = k_min_height;
+	if (jsc_value_is_string(value)) {
+		char *str = jsc_value_to_string(value);
+		g_message("toast inject JS result: %s", str != NULL ? str : "(null)");
+		if (str != NULL && g_strcmp0(str, "noapi") == 0) {
+			g_warning("ogToastAdd отсутствует в toast-ui.html");
+		} else if (str != NULL) {
+			int parsed = atoi(str);
+			if (parsed > 1) {
+				height = parsed;
+			}
+		}
+		g_free(str);
+	} else {
+		g_warning("toast inject JS: ожидалась строка с высотой");
+	}
+	g_object_unref(value);
+
+	if (g_host.window != NULL && g_host.card_count > 0) {
+		gtk_widget_show_all(g_host.window);
+		host_position_with_size(k_stack_width, height);
+		{
+			gint wx = 0;
+			gint wy = 0;
+			gint ww = 0;
+			gint wh = 0;
+			gtk_window_get_position(GTK_WINDOW(g_host.window), &wx, &wy);
+			gtk_window_get_size(GTK_WINDOW(g_host.window), &ww, &wh);
+			g_message("toast shown: pos=%d,%d size=%dx%d (content h=%d)", wx, wy, ww, wh, height);
+		}
+	}
+}
+
+static void inject_toast_now(OgToastRequest *req) {
+	if (req == NULL || g_host.view == NULL || g_host.window == NULL) {
+		free_request(req);
+		return;
+	}
+
+	char idbuf[64];
+	g_snprintf(idbuf, sizeof(idbuf), "%p", req->closed_id);
+
+	if (g_host.closed_by_id != NULL) {
+		g_hash_table_insert(g_host.closed_by_id, g_strdup(idbuf), req->closed_id);
+	}
+	g_host.card_count++;
+
+	char *q_id = json_quote(idbuf);
+	char *q_title = json_quote(req->title);
+	char *q_body = json_quote(req->body);
+	char *q_url = json_quote(req->open_url != NULL ? req->open_url : "");
+	/*
+	 * Возвращаем scrollHeight строкой — evaluate_javascript_finish умеет только
+	 * примитивы (документация / практика WebKitGTK).
+	 */
+	char *script = g_strdup_printf(
+		"(function(){"
+		"if(typeof window.ogToastAdd!=='function')return 'noapi';"
+		"window.ogToastSetMaxHeight(%d);"
+		"window.ogToastAdd(%s,%s,%s,%d,%s);"
+		"var b=document.querySelector('.deck-bundle');"
+		"var h=b?Math.ceil(b.getBoundingClientRect().height):0;"
+		"return String(Math.max(1,h||%d));"
+		"})()",
+		max_stack_height(g_host.window),
+		q_id,
+		q_title,
+		q_body,
+		req->urgent ? 1 : 0,
+		q_url,
+		k_min_height
+	);
+	webkit_web_view_evaluate_javascript(
+		g_host.view,
+		script,
+		-1,
+		NULL,
+		NULL,
+		NULL,
+		on_inject_js_finished,
+		NULL
+	);
+	g_free(script);
+	g_free(q_id);
+	g_free(q_title);
+	g_free(q_body);
+	g_free(q_url);
+	free_request(req);
+}
+
+static gboolean pending_watchdog(gpointer data) {
+	(void)data;
+	if (g_host.ready || g_host.pending == NULL) {
+		g_host.pending_watch_id = 0;
+		return G_SOURCE_REMOVE;
+	}
+	g_host.pending_ticks++;
+	if (g_host.pending_ticks == 1 || g_host.pending_ticks % 10 == 0) {
+		g_warning("ждём готовности toast-ui.html (%d с)...", g_host.pending_ticks / 2);
+	}
+	if (g_host.pending_ticks > 120) {
+		g_warning("toast-ui.html не готов — очередь уведомлений сброшена");
+		for (GList *it = g_host.pending; it != NULL; it = it->next) {
+			OgToastRequest *req = (OgToastRequest *)it->data;
+			ogGoToastClosed(req->closed_id);
+			free_request(req);
+		}
+		g_list_free(g_host.pending);
+		g_host.pending = NULL;
+		g_host.pending_watch_id = 0;
+		return G_SOURCE_REMOVE;
+	}
+	return G_SOURCE_CONTINUE;
+}
+
+static gboolean inject_toast_idle(gpointer data) {
+	OgToastRequest *req = (OgToastRequest *)data;
+	ensure_host();
+
+	if (g_host.ready) {
+		inject_toast_now(req);
+		return G_SOURCE_REMOVE;
+	}
+
+	g_host.pending = g_list_append(g_host.pending, req);
+	if (g_host.pending_watch_id == 0) {
+		g_host.pending_ticks = 0;
+		g_host.pending_watch_id = g_timeout_add(500, pending_watchdog, NULL);
+	}
+	return G_SOURCE_REMOVE;
+}
+
 int og_toast_init(void) {
+	/*
+	 * Обход чёрного/пустого WebView (EGL/DMA-BUF). FALSE = не перетирать, если уже задано.
+	 * См. известные проблемы WebKitGTK + Mesa/NVIDIA.
+	 */
+	g_setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1", FALSE);
+	g_setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", FALSE);
+
 	if (!gtk_init_check(NULL, NULL)) {
 		return 1;
 	}
 	load_helios_fonts();
-	load_scrollbar_css();
 	return 0;
 }
 
@@ -832,5 +721,5 @@ void og_toast_show(
 	}
 	req->urgent = urgent ? 1 : 0;
 	req->closed_id = closed_id;
-	g_idle_add(show_idle, req);
+	g_idle_add(inject_toast_idle, req);
 }

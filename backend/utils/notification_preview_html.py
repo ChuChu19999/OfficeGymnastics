@@ -17,7 +17,7 @@ def build_payload_preview_html(
 
     if file_url:
         safe_src = escape(file_url, quote=True)
-        open_btn = f'<a class="details" href="{safe_src}" target="_blank" rel="noopener noreferrer">Подробности</a>'
+        open_btn = f'<a class="open" href="{safe_src}" target="_blank" rel="noopener noreferrer">Подробности</a>'
         if is_html:
             attachment = (
                 '<section class="attachment">'
@@ -49,6 +49,10 @@ def build_payload_preview_html(
             "</section>"
         )
 
+    # База URL без последнего сегмента: /api/v1/payloads/{id}/ → ../../ = /api/v1/
+    font_regular = "../../preview-fonts/HeliosCond-Regular.ttf"
+    font_bold = "../../preview-fonts/HeliosCond-Bold.ttf"
+
     return f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -56,23 +60,37 @@ def build_payload_preview_html(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Предпросмотр: {safe_title}</title>
   <style>
+    @font-face {{
+      font-family: HeliosCond;
+      src: url("{font_regular}") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+    }}
+    @font-face {{
+      font-family: HeliosCond;
+      src: url("{font_bold}") format("truetype");
+      font-weight: 700;
+      font-style: normal;
+    }}
     :root {{
-      --gp-blue: #0079c2;
-      --gp-blue-dark: #004a77;
-      --gp-sky: #d3ebf8;
-      --gp-text: #282828;
-      --gp-muted: #5c6b73;
-      --gp-white: #ffffff;
-      --gp-danger: #e53935;
-      --gp-panel: #dce6ed;
+      --fly-bg: #fbfbfc;
+      --fly-border: rgba(32, 33, 36, 0.14);
+      --fly-shadow: rgba(32, 33, 36, 0.18);
+      --fly-title: #202124;
+      --fly-body: #5f6368;
+      --fly-muted: #80868b;
+      --fly-action: #1a73e8;
+      --fly-action-hover: #174ea6;
+      --fly-sky: #eef1f4;
+      --radius: 10px;
     }}
     * {{ box-sizing: border-box; }}
     body {{
       margin: 0;
       min-height: 100vh;
-      font-family: "DejaVu Sans", "Noto Sans", "Segoe UI", system-ui, sans-serif;
-      background: linear-gradient(160deg, #d3ebf8 0%, #f5f5f5 55%, #e8f4fb 100%);
-      color: var(--gp-text);
+      font-family: HeliosCond, "DejaVu Sans", sans-serif;
+      background: linear-gradient(160deg, #d8dde3 0%, #eef1f4 45%, #cfd5dc 100%);
+      color: var(--fly-title);
       padding: 32px 16px 48px;
     }}
     .page {{
@@ -81,34 +99,26 @@ def build_payload_preview_html(
       display: grid;
       gap: 20px;
     }}
-    .hint {{
-      color: var(--gp-muted);
-      font-size: 13px;
-      line-height: 1.45;
-      margin: 0;
-    }}
     .toast-wrap {{
-      width: min(340px, 100%);
+      width: min(360px, 100%);
       justify-self: end;
     }}
     .toast {{
-      background: var(--gp-white);
-      border: 1px solid var(--gp-blue);
-      overflow: hidden;
-      box-shadow: 0 10px 28px rgba(0, 74, 119, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 12px 12px 12px 14px;
+      background: var(--fly-bg);
+      border: 1px solid var(--fly-border);
+      border-radius: var(--radius);
+      box-shadow: 0 4px 16px var(--fly-shadow);
+      font-family: HeliosCond, "DejaVu Sans", sans-serif;
     }}
     .head {{
       display: flex;
-      align-items: center;
+      align-items: flex-start;
+      justify-content: space-between;
       gap: 8px;
-      padding: 8px 10px;
-      background: var(--gp-blue);
-      color: var(--gp-white);
-    }}
-    .icon {{
-      width: 28px;
-      height: 28px;
-      flex: 0 0 auto;
     }}
     .title {{
       margin: 0;
@@ -116,71 +126,76 @@ def build_payload_preview_html(
       min-width: 0;
       font-size: 14px;
       font-weight: 700;
-      line-height: 1.25;
-      color: var(--gp-white);
+      line-height: 1.3;
+      color: var(--fly-title);
       word-break: break-word;
     }}
     .close {{
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      border: 1.2px solid rgba(255,255,255,0.9);
-      background: rgba(255,255,255,0.22);
-      color: var(--gp-white);
-      display: grid;
-      place-items: center;
       flex: 0 0 auto;
-      font-size: 16px;
-      font-weight: 700;
-      line-height: 1;
-      user-select: none;
+      width: 24px;
+      height: 24px;
+      margin: -2px -2px 0 0;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 140ms ease;
     }}
-    .content {{
-      padding: 10px 12px 10px;
-      background: var(--gp-white);
-    }}
+    .close:hover {{ background: rgba(32, 33, 36, 0.08); cursor: pointer; }}
+    .close:active {{ background: rgba(32, 33, 36, 0.14); }}
+    .close svg {{ display: block; pointer-events: none; }}
     .body {{
       margin: 0;
       font-size: 13px;
-      line-height: 1.35;
-      color: var(--gp-muted);
+      font-weight: 400;
+      line-height: 1.4;
+      color: var(--fly-body);
       word-break: break-word;
     }}
-    .details {{
-      display: inline-block;
-      margin-top: 8px;
-      color: var(--gp-blue);
-      font-size: 12px;
-      font-weight: 700;
+    .open {{
+      align-self: flex-start;
+      margin: 2px 0 0;
+      padding: 2px 0;
+      border: 0;
+      background: transparent;
+      color: var(--fly-action);
+      font: 700 13px HeliosCond, sans-serif;
       text-decoration: none;
       cursor: pointer;
+      transition: color 140ms ease;
     }}
-    .details:hover {{ color: var(--gp-blue-dark); }}
+    .open:hover {{ color: var(--fly-action-hover); }}
     .attachment {{
-      background: var(--gp-white);
-      border: 1px solid rgba(0, 121, 194, 0.25);
+      background: var(--fly-bg);
+      border: 1px solid var(--fly-border);
       border-radius: 8px;
       padding: 14px 16px 16px;
+      font-family: HeliosCond, "DejaVu Sans", sans-serif;
     }}
     .attachment.muted {{
-      color: var(--gp-muted);
+      color: var(--fly-muted);
       font-size: 13px;
     }}
     .attachment h2 {{
       margin: 0 0 8px;
       font-size: 15px;
-      color: var(--gp-blue-dark);
+      font-weight: 700;
+      color: var(--fly-title);
     }}
     .attachment-hint {{
       margin: 0 0 12px;
       font-size: 12px;
-      color: var(--gp-muted);
+      color: var(--fly-body);
       line-height: 1.4;
     }}
     .attachment-image {{
       display: grid;
       place-items: center;
-      background: var(--gp-sky);
+      background: var(--fly-sky);
       border-radius: 6px;
       overflow: hidden;
       max-height: 360px;
@@ -195,7 +210,7 @@ def build_payload_preview_html(
       display: block;
       width: 100%;
       height: min(70vh, 640px);
-      border: 1px solid rgba(0, 121, 194, 0.2);
+      border: 1px solid var(--fly-border);
       border-radius: 6px;
       background: #fff;
     }}
@@ -203,25 +218,18 @@ def build_payload_preview_html(
 </head>
 <body>
   <div class="page">
-    <p class="hint">
-      Макет окна агента справа снизу: в шапке заголовок, в теле текст и «Подробности».
-      Закрытие только крестиком; ссылка окно не закрывает.
-    </p>
     <div class="toast-wrap">
       <article class="toast" aria-label="Предпросмотр уведомления">
         <div class="head">
-          <svg class="icon" viewBox="0 0 64 64" aria-hidden="true">
-            <path fill="#fff" d="M32 10 L54.2 52.3 H9.8 Z"/>
-            <rect x="29" y="24" width="6" height="16" rx="2" fill="#0079c2"/>
-            <circle cx="32" cy="46" r="3.5" fill="#0079c2"/>
-          </svg>
           <h1 class="title">{safe_title}</h1>
-          <span class="close" title="Закрыть" aria-hidden="true">×</span>
+          <button class="close" type="button" title="Закрыть" aria-label="Закрыть">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5" fill="none" stroke="#5f6368" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </button>
         </div>
-        <div class="content">
-          <p class="body">{safe_body}</p>
-          {open_btn}
-        </div>
+        <p class="body">{safe_body}</p>
+        {open_btn}
       </article>
     </div>
     {attachment}

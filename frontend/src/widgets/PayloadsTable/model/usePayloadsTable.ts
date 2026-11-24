@@ -1,32 +1,46 @@
 import { useMemo, useState } from 'react';
 import { useCreateBroadcast } from '@/entities/Broadcast';
-import { usePayloads, type Payload } from '@/entities/Payload';
+import { usePayloads, useUpdatePayload, type Payload } from '@/entities/Payload';
+import { useSchedules, type Schedule } from '@/entities/Schedule';
 import { extractErrorMessage } from '@/shared/lib/errors';
 import { notify } from '@/shared/lib/notify';
 
-export interface UsePayloadsPanelParams {
-  kindId?: string;
-  kindCode?: string;
-}
+const formatSchedule = (schedule: Schedule | undefined): string => {
+  if (!schedule) {
+    return 'без расписания';
+  }
+  if (schedule.mode === 'interval') {
+    return `каждые ${schedule.interval_minutes ?? '—'} мин`;
+  }
+  return schedule.fixed_times.join(', ') || 'без времён';
+};
 
-/** Состояние панели уведомлений выбранного вида. */
-export const usePayloadsPanel = ({ kindId, kindCode }: UsePayloadsPanelParams = {}) => {
-  // Все уведомления сразу — при смене вида только фильтр, без повторного запроса.
-  const query = usePayloads();
+/** Состояние таблицы уведомлений: CRUD, предпросмотр и срочная рассылка. */
+export const usePayloadsTable = () => {
+  const payloadsQuery = usePayloads();
+  const schedulesQuery = useSchedules();
+  const updatePayload = useUpdatePayload();
   const createBroadcast = useCreateBroadcast();
-  const data = useMemo(() => {
-    const items = query.data ?? [];
-    if (!kindId) {
-      return items;
-    }
-    return items.filter(item => item.kind_id === kindId);
-  }, [kindId, query.data]);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [selected, setSelected] = useState<Payload | null>(null);
+
+  const scheduleByPayloadId = useMemo(() => {
+    const map = new Map<string, Schedule>();
+    for (const item of schedulesQuery.data ?? []) {
+      map.set(item.payload_id, item);
+    }
+    return map;
+  }, [schedulesQuery.data]);
+
+  const data = useMemo(() => payloadsQuery.data ?? [], [payloadsQuery.data]);
+
+  const getScheduleSummary = (payloadId: string): string => {
+    return formatSchedule(scheduleByPayloadId.get(payloadId));
+  };
 
   const openEdit = (payload: Payload) => {
     setSelected(payload);
@@ -49,10 +63,6 @@ export const usePayloadsPanel = ({ kindId, kindCode }: UsePayloadsPanelParams = 
   };
 
   const openBroadcast = (payload: Payload) => {
-    if (!kindCode) {
-      notify.error('Не выбран вид уведомления');
-      return;
-    }
     setSelected(payload);
     setBroadcastOpen(true);
   };
@@ -63,12 +73,11 @@ export const usePayloadsPanel = ({ kindId, kindCode }: UsePayloadsPanelParams = 
   };
 
   const confirmBroadcast = async () => {
-    if (!kindCode || !selected) {
+    if (!selected) {
       return;
     }
     try {
       await createBroadcast.mutateAsync({
-        kind_code: kindCode,
         payload_id: selected.id,
         priority: 'urgent',
       });
@@ -79,9 +88,22 @@ export const usePayloadsPanel = ({ kindId, kindCode }: UsePayloadsPanelParams = 
     }
   };
 
+  const toggleActive = async (payload: Payload, checked: boolean) => {
+    try {
+      await updatePayload.mutateAsync({
+        id: payload.id,
+        data: { is_active: checked },
+      });
+    } catch (error: unknown) {
+      notify.error(extractErrorMessage(error, 'Не удалось изменить активность'));
+    }
+  };
+
   return {
-    ...query,
     data,
+    isLoading: payloadsQuery.isLoading || schedulesQuery.isLoading,
+    isUpdating: updatePayload.isPending,
+    getScheduleSummary,
     createOpen,
     setCreateOpen,
     editOpen,
@@ -95,6 +117,7 @@ export const usePayloadsPanel = ({ kindId, kindCode }: UsePayloadsPanelParams = 
     openBroadcast,
     closeBroadcast,
     confirmBroadcast,
+    toggleActive,
     broadcastLoading: createBroadcast.isPending,
   };
 };

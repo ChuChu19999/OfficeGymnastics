@@ -41,39 +41,11 @@ class NotificationFile(BaseModel):
     payloads: Mapped[list[NotificationPayload]] = relationship(back_populates="file")
 
 
-class NotificationKind(BaseModel):
-    """Вид уведомления (производственная гимнастика, пожарная тревога и т.д.)."""
-
-    __tablename__ = "notification_kinds"
-    __table_args__ = (
-        Index(
-            "uq_notification_kinds_code_active",
-            "code",
-            unique=True,
-            postgresql_where=text("deleted_at IS NULL"),
-        ),
-        {"schema": get_database_schema()},
-    )
-
-    code: Mapped[str] = mapped_column(String(64), nullable=False)
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-
-    payloads: Mapped[list[NotificationPayload]] = relationship(back_populates="kind")
-    exclusions: Mapped[list[NotificationExclusion]] = relationship(back_populates="kind")
-
-
 class NotificationPayload(BaseModel):
-    """Конкретное уведомление (заголовок, текст, опционально изображение) внутри вида."""
+    """Конкретное уведомление (заголовок, текст, опционально вложение)."""
 
     __tablename__ = "notification_payloads"
 
-    kind_id: Mapped[UUID] = mapped_column(
-        ForeignKey(f"{get_database_schema()}.notification_kinds.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
     file_id: Mapped[UUID | None] = mapped_column(
         ForeignKey(f"{get_database_schema()}.notification_files.id", ondelete="SET NULL"),
         nullable=True,
@@ -83,9 +55,9 @@ class NotificationPayload(BaseModel):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
-    kind: Mapped[NotificationKind] = relationship(back_populates="payloads")
     file: Mapped[NotificationFile | None] = relationship(back_populates="payloads")
     schedules: Mapped[list[NotificationSchedule]] = relationship(back_populates="payload")
+    exclusions: Mapped[list[NotificationExclusion]] = relationship(back_populates="payload")
 
 
 class NotificationSchedule(BaseModel):
@@ -117,31 +89,30 @@ class NotificationSchedule(BaseModel):
 
 
 class NotificationExclusion(BaseModel):
-    """Исключение: кому не слать (пустое поле = «любой»), действует постоянно."""
+    """Исключение: кому не слать (пустое поле = «любой»), действует пока не удалено."""
 
     __tablename__ = "notification_exclusions"
 
-    kind_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey(f"{get_database_schema()}.notification_kinds.id", ondelete="CASCADE"),
+    payload_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(f"{get_database_schema()}.notification_payloads.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )
     username: Mapped[str | None] = mapped_column(String(255), nullable=True)
     hostname: Mapped[str | None] = mapped_column(String(255), nullable=True)
     reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
-    kind: Mapped[NotificationKind | None] = relationship(back_populates="exclusions")
+    payload: Mapped[NotificationPayload | None] = relationship(back_populates="exclusions")
 
 
 class NotificationDelivery(BaseModel):
-    """Журнал доставки: один event_key на пользователя/хост/вид (слот или broadcast)."""
+    """Журнал доставки: один event_key на пользователя/хост/уведомление."""
 
     __tablename__ = "notification_deliveries"
     __table_args__ = (
         Index(
             "uq_notification_deliveries_event_active",
-            "kind_id",
+            "payload_id",
             "username",
             "hostname",
             "event_key",
@@ -151,11 +122,6 @@ class NotificationDelivery(BaseModel):
         {"schema": get_database_schema()},
     )
 
-    kind_id: Mapped[UUID] = mapped_column(
-        ForeignKey(f"{get_database_schema()}.notification_kinds.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
     payload_id: Mapped[UUID] = mapped_column(
         ForeignKey(f"{get_database_schema()}.notification_payloads.id", ondelete="CASCADE"),
         nullable=False,
@@ -168,7 +134,6 @@ class NotificationDelivery(BaseModel):
     acked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
     priority: Mapped[str] = mapped_column(String(32), nullable=False, default="normal")
 
-    kind: Mapped[NotificationKind] = relationship()
     payload: Mapped[NotificationPayload] = relationship()
 
 
@@ -190,7 +155,6 @@ class AgentRegistration(BaseModel):
     username: Mapped[str] = mapped_column(String(255), nullable=False)
     hostname: Mapped[str] = mapped_column(String(255), nullable=False)
     callback_base_url: Mapped[str] = mapped_column(String(512), nullable=False)
-    kinds: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, default=list)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
     # Ручная блокировка из UI.
     is_disabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

@@ -1,7 +1,6 @@
 {
   "api_base_url": "http://127.0.0.1:8000",
   "agent_token": "J7lTYuWwVoLH4tGa_3ZdRluJZ1wZD0RKXEYZ2gM0KYY",
-  "kinds": [],
   "listen_host": "0.0.0.0",
   "listen_port": 9876,
   "reregister_every_seconds": 300,

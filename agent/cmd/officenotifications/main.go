@@ -85,9 +85,7 @@ func runDaemon(cfg config.Config) {
 			return err
 		}
 		if ackNow {
-			if ackErr := client.Ack([]string{item.DeliveryID}); ackErr != nil {
-				fmt.Printf("ack error %s: %v\n", item.DeliveryID, ackErr)
-			}
+			go ackWithRetry(client, item.DeliveryID)
 		}
 		return nil
 	}
@@ -139,7 +137,6 @@ func runDaemonLoop(
 			Username:        username,
 			Hostname:        hostname,
 			CallbackBaseURL: callback,
-			Kinds:           cfg.Kinds,
 		})
 		if err != nil {
 			fmt.Printf("register error: %v\n", err)
@@ -210,14 +207,18 @@ func runDaemonLoop(
 	}
 }
 
-// showItem показывает уведомление. ackNow=true — сразу подтвердить на сервере (дубль);
-// иначе ack уйдёт при закрытии окна пользователем.
+// showItem показывает уведомление. ackNow=true — сразу подтвердить на сервере (чужой дубль);
+// иначе ack уйдёт при закрытии окна пользователем (с повторами при сбое сети).
 func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate *notify.Gate, item api.DeliveryItem) (ackNow bool, err error) {
 	urgent := strings.EqualFold(item.Priority, "urgent")
-	endHold, ok := gate.TryBegin(item.KindCode, item.PayloadID)
+	endHold, ok, sameDelivery := gate.TryBegin(item.PayloadID, item.DeliveryID)
 	if !ok {
-		fmt.Printf("skipped duplicate open: %s/%s (%s)\n", item.KindCode, item.PayloadID, item.DeliveryID)
-		return false, nil
+		if sameDelivery {
+			fmt.Printf("skipped same open: %s (%s)\n", item.PayloadID, item.DeliveryID)
+			return false, nil
+		}
+		fmt.Printf("skipped duplicate open: %s (%s)\n", item.PayloadID, item.DeliveryID)
+		return true, nil
 	}
 
 	sess := session.Inspect()
@@ -234,20 +235,10 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 		openURL = strings.TrimRight(client.BaseURL, "/") + "/api/v1/payloads/" + item.PayloadID + "/image"
 	}
 	title := item.Title
-	if title == "" {
-		title = item.KindName
-	}
-	if title == "" {
-		title = item.KindCode
-	}
 	onClosed := func() {
 		endHold()
-		// Ack в фоне: HTTP не должен тормозить закрытие окна.
-		go func(deliveryID string) {
-			if ackErr := client.Ack([]string{deliveryID}); ackErr != nil {
-				fmt.Printf("ack on close %s: %v\n", deliveryID, ackErr)
-			}
-		}(item.DeliveryID)
+		// Ack в фоне с повторами: HTTP не должен тормозить закрытие окна.
+		go ackWithRetry(client, item.DeliveryID)
 	}
 	if err := sender.Show(notify.ShowParams{
 		Title:    title,
@@ -257,10 +248,30 @@ func showItem(cfg config.Config, client *api.Client, sender notify.Sender, gate 
 		OnClosed: onClosed,
 	}); err != nil {
 		endHold()
-		return false, fmt.Errorf("show %s: %w", item.KindCode, err)
+		return false, fmt.Errorf("show %s: %w", item.PayloadID, err)
 	}
-	fmt.Printf("shown: %s (%s)\n", item.KindCode, item.DeliveryID)
+	fmt.Printf("shown: %s (%s)\n", item.Title, item.DeliveryID)
 	return false, nil
+}
+
+func ackWithRetry(client *api.Client, deliveryID string) {
+	delays := []time.Duration{0, 2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}
+	var lastErr error
+	for i, delay := range delays {
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+		if err := client.Ack([]string{deliveryID}); err == nil {
+			if i > 0 {
+				fmt.Printf("ack ok after retry %s (attempt %d)\n", deliveryID, i+1)
+			}
+			return
+		} else {
+			lastErr = err
+			fmt.Printf("ack attempt %d %s: %v\n", i+1, deliveryID, err)
+		}
+	}
+	fmt.Printf("ack failed after retries %s: %v\n", deliveryID, lastErr)
 }
 
 func callbackBaseURL(cfg config.Config) (string, error) {

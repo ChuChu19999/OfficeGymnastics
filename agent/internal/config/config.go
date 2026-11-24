@@ -22,7 +22,6 @@ type SessionPolicy struct {
 type Config struct {
 	APIBaseURL             string        `json:"api_base_url"`
 	AgentToken             string        `json:"agent_token"`
-	Kinds                  []string      `json:"kinds"`
 	ListenHost             string        `json:"listen_host"`
 	ListenPort             int           `json:"listen_port"`
 	ReregisterEverySeconds int           `json:"reregister_every_seconds"`

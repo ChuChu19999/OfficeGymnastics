@@ -8,14 +8,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from core.agent_webhook_client import post_agent_notify_many
 from core.config import settings
-from core.exceptions import ConflictError, DomainValidationError, NotFoundError
+from core.exceptions import DomainValidationError, NotFoundError
 from core.logger import logger
 from models.notification import (
     AgentRegistration,
     NotificationDelivery,
     NotificationExclusion,
     NotificationFile,
-    NotificationKind,
     NotificationPayload,
     NotificationSchedule,
     ScheduleMode,
@@ -33,8 +32,6 @@ from schemas.notifications import (
     BroadcastResponse,
     ExclusionCreate,
     ExclusionUpdate,
-    KindCreate,
-    KindUpdate,
     PayloadCreate,
     PayloadResponse,
     PayloadUpdate,
@@ -135,7 +132,6 @@ def payload_to_response(payload: NotificationPayload) -> PayloadResponse:
     file_meta = payload.file
     return PayloadResponse(
         id=payload.id,
-        kind_id=payload.kind_id,
         file_id=payload.file_id,
         title=payload.title,
         body=payload.body,
@@ -153,16 +149,8 @@ def _slot_event_key(slot_at: datetime) -> str:
     return f"slot:{slot_at.strftime('%Y-%m-%dT%H:%M:%S')}"
 
 
-def _agent_interested(registration: AgentRegistration, kind_code: str) -> bool:
-    kinds = [str(code).strip() for code in (registration.kinds or []) if str(code).strip()]
-    if not kinds:
-        return True
-    return kind_code in kinds
-
-
 def _delivery_item(
     *,
-    kind: NotificationKind,
     payload: NotificationPayload,
     delivery: NotificationDelivery,
 ) -> AgentDeliveryItem:
@@ -173,8 +161,6 @@ def _delivery_item(
         if payload.file is not None:
             image_checksum = payload.file.checksum
     return AgentDeliveryItem(
-        kind_code=kind.code,
-        kind_name=kind.name,
         delivery_id=delivery.id,
         payload_id=payload.id,
         title=payload.title,
@@ -189,8 +175,6 @@ def _delivery_item(
 def _webhook_payload(item: AgentDeliveryItem) -> dict:
     return {
         "delivery_id": str(item.delivery_id),
-        "kind_code": item.kind_code,
-        "kind_name": item.kind_name,
         "payload_id": str(item.payload_id),
         "title": item.title,
         "body": item.body,
@@ -199,22 +183,6 @@ def _webhook_payload(item: AgentDeliveryItem) -> dict:
         "slot_at": item.slot_at.isoformat(sep="T", timespec="seconds"),
         "priority": item.priority,
     }
-
-
-async def require_kind_by_id(db: AsyncSession, kind_id: UUID) -> NotificationKind:
-    """Вернуть вид по id или NotFoundError."""
-    entity = await repo.get_kind_by_id(db, kind_id)
-    if entity is None:
-        raise NotFoundError("Вид уведомления не найден")
-    return entity
-
-
-async def require_kind_by_code(db: AsyncSession, code: str) -> NotificationKind:
-    """Вернуть вид по коду или NotFoundError."""
-    entity = await repo.get_kind_by_code(db, code.strip())
-    if entity is None:
-        raise NotFoundError(f"Вид уведомления с кодом {code!r} не найден")
-    return entity
 
 
 async def require_payload_by_id(db: AsyncSession, payload_id: UUID) -> NotificationPayload:
@@ -287,44 +255,9 @@ async def require_file_by_id(
     return entity
 
 
-async def create_kind(db: AsyncSession, data: KindCreate) -> NotificationKind:
-    """Создать вид уведомления."""
-    existing = await repo.get_kind_by_code(db, data.code.strip())
-    if existing is not None:
-        raise ConflictError(f"Вид с кодом {data.code!r} уже существует")
-    entity = NotificationKind(
-        code=data.code.strip(),
-        name=data.name.strip(),
-        description=data.description,
-        is_active=data.is_active,
-    )
-    return await repo.create_kind(db, entity)
-
-
-async def update_kind(db: AsyncSession, kind_id: UUID, data: KindUpdate) -> NotificationKind:
-    """Обновить вид уведомления."""
-    entity = await require_kind_by_id(db, kind_id)
-    if data.name is not None:
-        entity.name = data.name.strip()
-    if data.description is not None:
-        entity.description = data.description
-    if data.is_active is not None:
-        entity.is_active = data.is_active
-    await flush_entity(db)
-    return await require_kind_by_id(db, kind_id)
-
-
-async def delete_kind(db: AsyncSession, kind_id: UUID) -> None:
-    """Физически удалить вид уведомления (каскадно связанные записи)."""
-    entity = await require_kind_by_id(db, kind_id)
-    await repo.delete_kind(db, entity)
-
-
 async def create_payload(db: AsyncSession, data: PayloadCreate) -> PayloadResponse:
     """Создать уведомление (изображение — отдельным эндпоинтом)."""
-    await require_kind_by_id(db, data.kind_id)
     entity = NotificationPayload(
-        kind_id=data.kind_id,
         title=data.title.strip(),
         body=data.body.strip(),
         is_active=data.is_active,
@@ -481,14 +414,13 @@ async def delete_schedule(db: AsyncSession, schedule_id: UUID) -> None:
 
 async def create_exclusion(db: AsyncSession, data: ExclusionCreate) -> NotificationExclusion:
     """Создать исключение."""
-    if data.kind_id is not None:
-        await require_kind_by_id(db, data.kind_id)
+    if data.payload_id is not None:
+        await require_payload_by_id(db, data.payload_id)
     entity = NotificationExclusion(
-        kind_id=data.kind_id,
+        payload_id=data.payload_id,
         username=data.username.strip() if data.username else None,
         hostname=data.hostname.strip() if data.hostname else None,
         reason=data.reason,
-        is_active=data.is_active,
     )
     return await repo.create_exclusion(db, entity)
 
@@ -497,18 +429,16 @@ async def update_exclusion(db: AsyncSession, exclusion_id: UUID, data: Exclusion
     """Обновить исключение."""
     entity = await require_exclusion_by_id(db, exclusion_id)
     fields = data.model_dump(exclude_unset=True)
-    if "kind_id" in fields:
-        if data.kind_id is not None:
-            await require_kind_by_id(db, data.kind_id)
-        entity.kind_id = data.kind_id
+    if "payload_id" in fields:
+        if data.payload_id is not None:
+            await require_payload_by_id(db, data.payload_id)
+        entity.payload_id = data.payload_id
     if "username" in fields:
         entity.username = data.username.strip() if data.username else None
     if "hostname" in fields:
         entity.hostname = data.hostname.strip() if data.hostname else None
     if "reason" in fields:
         entity.reason = data.reason
-    if "is_active" in fields and data.is_active is not None:
-        entity.is_active = data.is_active
     await flush_entity(db)
     return await require_exclusion_by_id(db, exclusion_id)
 
@@ -531,11 +461,11 @@ async def _try_create_delivery(db: AsyncSession, entity: NotificationDelivery) -
 def _is_excluded(
     exclusions: list[NotificationExclusion],
     *,
-    kind_id: UUID,
+    payload_id: UUID,
     username: str,
     hostname: str,
 ) -> bool:
-    relevant = [ex for ex in exclusions if ex.kind_id is None or ex.kind_id == kind_id]
+    relevant = [ex for ex in exclusions if ex.payload_id is None or ex.payload_id == payload_id]
     return any(exclusion_matches(ex, username=username, hostname=hostname) for ex in relevant)
 
 
@@ -545,7 +475,6 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
     callback = data.callback_base_url.strip().rstrip("/")
     if not (callback.startswith("http://") or callback.startswith("https://")):
         raise DomainValidationError("callback_base_url должен начинаться с http:// или https://")
-    kinds = [code.strip() for code in data.kinds if code.strip()]
     existing = await repo.get_registration_by_user_host(
         db,
         username=data.username.strip(),
@@ -557,7 +486,6 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
             username=data.username.strip(),
             hostname=data.hostname.strip(),
             callback_base_url=callback,
-            kinds=kinds,
             last_seen_at=now,
         )
         entity = await repo.create_registration(db, entity)
@@ -566,7 +494,6 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
         # is_disabled не трогаем: ручная блокировка из UI переживает register.
         existing.deleted_at = None
         existing.callback_base_url = callback
-        existing.kinds = kinds
         existing.last_seen_at = now
         await flush_entity(db)
         await refresh_entity(db, existing)
@@ -575,8 +502,7 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
     await ack_expired_open_deliveries(db, now=now)
     pending_items: list[AgentDeliveryItem] = []
     if not entity.is_disabled:
-        # Pending за PENDING_DELIVERY_TTL_HOURS — иначе при reregister=5 мин и авто-ack=5 мин
-        # агент без webhook почти никогда ничего не заберёт.
+        # Pending за PENDING_DELIVERY_TTL_HOURS (тот же горизонт, что блок второй строки).
         pending_hours = max(1, int(settings.PENDING_DELIVERY_TTL_HOURS))
         since = now - timedelta(hours=pending_hours)
         pending_rows = await repo.list_pending_deliveries_for_agent(
@@ -586,22 +512,17 @@ async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentR
             since=since,
         )
         for row in pending_rows:
-            if row.kind is None or row.payload is None:
-                continue
-            if row.kind.deleted_at is not None or not row.kind.is_active:
+            if row.payload is None:
                 continue
             if row.payload.deleted_at is not None or not row.payload.is_active:
                 continue
-            if not _agent_interested(entity, row.kind.code):
-                continue
-            pending_items.append(_delivery_item(kind=row.kind, payload=row.payload, delivery=row))
+            pending_items.append(_delivery_item(payload=row.payload, delivery=row))
     logger.info("agent register: hostname={}", entity.hostname)
     return AgentRegisterResponse(
         id=entity.id,
         username=entity.username,
         hostname=entity.hostname,
         callback_base_url=entity.callback_base_url,
-        kinds=list(entity.kinds or []),
         last_seen_at=entity.last_seen_at,
         pending=pending_items,
         server_time=now,
@@ -657,25 +578,29 @@ async def ack_expired_open_deliveries(db: AsyncSession, *, now: datetime | None 
     return await repo.ack_deliveries_created_before(db, cutoff=cutoff, acked_at=current)
 
 
+def _priority_is_urgent(priority: str) -> bool:
+    """Проверить, что приоритет — срочный."""
+    return (priority or "").strip().lower() == "urgent"
+
+
 async def _fan_out_to_registrations(
     db: AsyncSession,
     *,
-    kind: NotificationKind,
     payload: NotificationPayload,
     event_key: str,
     slot_at: datetime,
     priority: str,
     now: datetime,
-    match_agent_kinds: bool = True,
 ) -> tuple[int, int, int]:
     """Создать доставки и пушить webhook. Вернуть (targeted, delivered, pending)."""
     await ack_expired_open_deliveries(db, now=now)
     registrations = await repo.list_active_registrations(db)
-    exclusions = await repo.list_active_exclusions_for_kinds(db, [kind.id])
-    open_since = now - timedelta(seconds=max(1, int(settings.OPEN_DELIVERY_TTL_SECONDS)))
+    exclusions = await repo.list_active_exclusions_for_payload(db, payload.id)
+    # Пока доставка не закрыта (в пределах PENDING_DELIVERY_TTL_HOURS) — вторую строку не плодим.
+    open_hours = max(1, int(settings.PENDING_DELIVERY_TTL_HOURS))
+    open_since = now - timedelta(hours=open_hours)
     open_rows = await repo.list_open_deliveries_for_payload(
         db,
-        kind_id=kind.id,
         payload_id=payload.id,
         since=open_since,
     )
@@ -690,26 +615,27 @@ async def _fan_out_to_registrations(
     delivered = 0
     pending = 0
     push_jobs: list[tuple[AgentRegistration, NotificationDelivery]] = []
+    urgent = _priority_is_urgent(priority)
 
     for registration in registrations:
-        # Срочная рассылка (match_agent_kinds=False) — всем активным агентам, не только по kinds.
-        if match_agent_kinds and not _agent_interested(registration, kind.code):
-            continue
         if _is_excluded(
             exclusions,
-            kind_id=kind.id,
+            payload_id=payload.id,
             username=registration.username,
             hostname=registration.hostname,
         ):
             continue
         targeted += 1
         agent_key = (registration.username, registration.hostname)
-        # Пока окно не закрыто — новую доставку не создаём и повторно не пушим.
-        if agent_key in open_by_agent:
-            delivered += 1
+        open_delivery = open_by_agent.get(agent_key)
+        if open_delivery is not None:
+            # Обычное: ждём закрытия. Срочное: ту же незакрытую строку пушим снова (без второй копии).
+            if urgent and _agent_is_online(registration, now):
+                push_jobs.append((registration, open_delivery))
+            else:
+                delivered += 1
             continue
         delivery = NotificationDelivery(
-            kind_id=kind.id,
             payload_id=payload.id,
             username=registration.username,
             hostname=registration.hostname,
@@ -723,7 +649,7 @@ async def _fan_out_to_registrations(
         if created is None:
             existing = await repo.get_delivery_by_event(
                 db,
-                kind_id=kind.id,
+                payload_id=payload.id,
                 username=registration.username,
                 hostname=registration.hostname,
                 event_key=event_key,
@@ -743,7 +669,7 @@ async def _fan_out_to_registrations(
         webhook_items = [
             (
                 registration.callback_base_url,
-                _webhook_payload(_delivery_item(kind=kind, payload=payload, delivery=delivery)),
+                _webhook_payload(_delivery_item(payload=payload, delivery=delivery)),
             )
             for registration, delivery in push_jobs
         ]
@@ -770,44 +696,31 @@ async def create_broadcast(db: AsyncSession, data: BroadcastCreate) -> Broadcast
     """Создать срочную рассылку и пушить webhook всем подходящим агентам."""
     now = now_local()
     slot_at = now.replace(second=0, microsecond=0)
-    kind = await require_kind_by_code(db, data.kind_code)
-    if not kind.is_active:
-        raise DomainValidationError(f"Вид {kind.code!r} неактивен")
-    if data.payload_id is not None:
-        payload = await require_payload_by_id(db, data.payload_id)
-        if payload.kind_id != kind.id:
-            raise DomainValidationError("Уведомление не принадлежит указанному виду")
-        if not payload.is_active:
-            raise DomainValidationError("Уведомление неактивно")
-    else:
-        payloads = await repo.list_active_payloads_for_kinds(db, [kind.id])
-        if not payloads:
-            raise DomainValidationError(f"Нет активного уведомления для вида {kind.code!r}")
-        payload = payloads[0]
+    payload = await require_payload_by_id(db, data.payload_id)
+    if not payload.is_active:
+        raise DomainValidationError("Уведомление неактивно")
     priority = (data.priority or "urgent").strip() or "urgent"
     event_key = f"broadcast:{uuid4()}"
 
     async def _broadcast() -> tuple[int, int, int]:
         return await _fan_out_to_registrations(
             db,
-            kind=kind,
             payload=payload,
             event_key=event_key,
             slot_at=slot_at,
             priority=priority,
             now=now,
-            match_agent_kinds=False,
         )
 
     result = await run_fanout_exclusive(
         _broadcast,
         wait=True,
-        label=f"broadcast:{kind.code}",
+        label=f"broadcast:{payload.id}",
     )
     targeted, delivered, pending = result if result is not None else (0, 0, 0)
     return BroadcastResponse(
         event_key=event_key,
-        kind_code=kind.code,
+        payload_id=payload.id,
         targeted=targeted,
         delivered=delivered,
         pending=pending,
@@ -830,12 +743,8 @@ async def run_schedule_tick(db: AsyncSession) -> int:
             payload = schedule.payload
             if payload is None or payload.deleted_at is not None or not payload.is_active:
                 continue
-            kind = payload.kind
-            if kind is None or kind.deleted_at is not None or not kind.is_active:
-                continue
             _targeted, delivered, _pending = await _fan_out_to_registrations(
                 db,
-                kind=kind,
                 payload=payload,
                 event_key=f"{event_key}:{payload.id}",
                 slot_at=slot_at,
@@ -849,29 +758,27 @@ async def run_schedule_tick(db: AsyncSession) -> int:
     return result if result is not None else 0
 
 
-async def list_kinds(db: AsyncSession, *, active_only: bool = False) -> list[NotificationKind]:
-    """Вернуть список видов."""
-    return await repo.list_kinds(db, active_only=active_only)
-
-
-async def list_payloads(db: AsyncSession, kind_id: UUID | None = None) -> list[PayloadResponse]:
+async def list_payloads(db: AsyncSession) -> list[PayloadResponse]:
     """Вернуть список уведомлений с метаданными файла."""
-    items = await repo.list_payloads(db, kind_id=kind_id)
+    items = await repo.list_payloads(db)
     return [payload_to_response(item) for item in items]
 
 
 async def list_schedules(
     db: AsyncSession,
-    kind_id: UUID | None = None,
     payload_id: UUID | None = None,
 ) -> list[NotificationSchedule]:
     """Вернуть список расписаний."""
-    return await repo.list_schedules(db, kind_id=kind_id, payload_id=payload_id)
+    return await repo.list_schedules(db, payload_id=payload_id)
 
 
-async def list_exclusions(db: AsyncSession) -> list[NotificationExclusion]:
+async def list_exclusions(
+    db: AsyncSession,
+    *,
+    payload_id: UUID | None = None,
+) -> list[NotificationExclusion]:
     """Вернуть список исключений."""
-    return await repo.list_exclusions(db)
+    return await repo.list_exclusions(db, payload_id=payload_id)
 
 
 async def get_file_content(db: AsyncSession, file_id: UUID) -> tuple[bytes, str]:

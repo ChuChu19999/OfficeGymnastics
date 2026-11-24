@@ -62,7 +62,10 @@ async def oidc_login(request: Request, return_to: str | None = None) -> Redirect
 @router.get(
     "/callback",
     summary="OIDC callback (BFF)",
-    description="Обмен code на токены, запись пользователя в cookie-сессию, редирект на return_to.",
+    description=(
+        "Обмен code на токены, запись claims + зашифрованного refresh_token в cookie-сессию, "
+        "редирект на return_to. Дальше TTL access продлевается silent refresh без повторного входа."
+    ),
     responses={302: {"description": "Redirect в SPA"}, 400: {"description": "Ошибка OIDC"}},
 )
 async def oidc_callback(
@@ -93,10 +96,12 @@ async def oidc_callback(
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    refresh_token = payload.get("refresh_token")
     set_bff_auth(
         request,
         user=payload["user"],
         expires_in=payload.get("expires_in"),
+        refresh_token=refresh_token if isinstance(refresh_token, str) else None,
     )
     return RedirectResponse(url=return_to, status_code=status.HTTP_302_FOUND)
 

@@ -1,9 +1,11 @@
 import { useAutoRefetchQuery } from '@/shared/model';
-import { exclusionKeys, exclusionsApi, type Exclusion } from '../api';
+import { exclusionKeys, exclusionsApi, type Exclusion, type ExclusionListFilters } from '../api';
 
 /** Загружает список исключений. */
-export const useExclusions = (enabled = true) => {
-  return useAutoRefetchQuery<Exclusion[]>(exclusionKeys.list(), () => exclusionsApi.list(), {
-    enabled,
-  });
+export const useExclusions = (filters?: ExclusionListFilters, enabled = true) => {
+  return useAutoRefetchQuery<Exclusion[]>(
+    exclusionKeys.list(filters),
+    () => exclusionsApi.list(filters),
+    { enabled }
+  );
 };
