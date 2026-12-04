@@ -8,11 +8,17 @@ export const API_URL = import.meta.env.VITE_API_URL ?? '';
 export const isLocalDev = import.meta.env.DEV === true;
 
 /**
- * Собрать абсолютный URL API-пути.
- * При пустом API_URL — same-origin (Vite proxy), иначе new URL(path) без base падает.
+ * Собрать полный URL API-пути склейкой base + path, как axios.
+ * Absolute path через new URL сбрасывает префикс приложения.
  */
 export const resolveApiUrl = (path: string): string => {
-  const base =
-    API_URL || (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1');
-  return new URL(path, base.endsWith('/') ? base : `${base}/`).toString();
+  const suffix = path.startsWith('/') ? path : `/${path}`;
+  if (API_URL) {
+    return `${API_URL.replace(/\/+$/, '')}${suffix}`;
+  }
+  const viteBase = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+  if (typeof window !== 'undefined') {
+    return `${window.location.origin}${viteBase}${suffix}`;
+  }
+  return `${viteBase}${suffix}`;
 };
