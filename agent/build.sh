@@ -95,6 +95,8 @@ WEBKIT_RUNTIME="libwebkit2gtk-4.0-37 | libwebkit2gtk-4.1-0"
 if [[ "${WEBKIT_PC}" == "webkit2gtk-4.1" ]]; then
   WEBKIT_RUNTIME="libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37"
 fi
+# libgtk-3-0t64 — Ubuntu 24.04+ (time_t); на Astra обычно libgtk-3-0.
+GTK_RUNTIME="libgtk-3-0 | libgtk-3-0t64"
 
 cat > "${ROOTFS}/DEBIAN/control" <<EOF
 Package: ${PKG_NAME}
@@ -104,7 +106,7 @@ Priority: optional
 Architecture: ${PKG_ARCH}
 Maintainer: Сервис уведомлений <officenotifications@local>
 Installed-Size: ${SIZE_KB}
-Depends: libgtk-3-0, ${WEBKIT_RUNTIME}
+Depends: ${GTK_RUNTIME}, ${WEBKIT_RUNTIME}
 Description: Агент desktop-уведомлений (Сервис уведомлений)
  Демон в сессии пользователя принимает webhook от API
  и показывает окно уведомления через WebKitGTK (макет как в preview).
@@ -119,4 +121,5 @@ dpkg-deb --build --root-owner-group "${ROOTFS}" "${OUT_DIR}/${DEB_NAME}"
 rm -rf "${STAGE}"
 
 echo "Готово: ${OUT_DIR}/${DEB_NAME}"
-echo "Установка: sudo dpkg -i ${OUT_DIR}/${DEB_NAME}"
+echo "Установка (apt подтянет Depends из control):"
+echo "  cd ${ROOT} && sudo apt-get install -y ./packages/${DEB_NAME}"

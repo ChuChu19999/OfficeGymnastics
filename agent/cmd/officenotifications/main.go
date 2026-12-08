@@ -170,15 +170,46 @@ func runDaemonLoop(
 		}
 	}
 
-	firstJitter := cfg.ReregisterEverySeconds
-	if firstJitter > 15 {
-		firstJitter = 15
+	// postinst: без паузы, частые повторы register, пока не выйдет срок.
+	bootstrap := os.Getenv("OFFICE_NOTIFICATIONS_BOOTSTRAP") == "1"
+	if bootstrap {
+		deadline := time.Now().Add(50 * time.Second)
+		for lastSeenAt == "" && time.Now().Before(deadline) {
+			doRegister()
+			if lastSeenAt != "" {
+				break
+			}
+			timer := time.NewTimer(2 * time.Second)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				doUnregister()
+				return
+			case err := <-serverErr:
+				timer.Stop()
+				doUnregister()
+				fmt.Fprintf(os.Stderr, "webhook server: %v\n", err)
+				return
+			case <-timer.C:
+			}
+		}
+		if lastSeenAt == "" {
+			fmt.Println("bootstrap: регистрация не удалась за отведённое время")
+			doUnregister()
+			return
+		}
+	} else {
+		firstJitter := cfg.ReregisterEverySeconds
+		if firstJitter > 15 {
+			firstJitter = 15
+		}
+		if !waitJitter(firstJitter) {
+			doUnregister()
+			return
+		}
+		doRegister()
 	}
-	if !waitJitter(firstJitter) {
-		doUnregister()
-		return
-	}
-	doRegister()
+
 	ticker := time.NewTicker(time.Duration(cfg.ReregisterEverySeconds) * time.Second)
 	defer ticker.Stop()
 
