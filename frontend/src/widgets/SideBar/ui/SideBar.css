@@ -6,9 +6,16 @@
   flex-direction: column;
   justify-content: space-between;
   flex-shrink: 0;
+  width: 220px;
+  min-width: 220px;
+  max-width: 220px;
   background: linear-gradient(180deg, rgb(0, 121, 194) 40%, rgb(0, 74, 119));
   color: #fff;
   z-index: 100;
+  transition:
+    width 0.28s ease-out,
+    min-width 0.28s ease-out,
+    max-width 0.28s ease-out;
 }
 
 /* Основная колонка поверх выезжающего подменю — подменю на всю высоту wrapper. */
@@ -25,13 +32,15 @@
 }
 
 .sidebar-wrapper.collapsed {
+  width: 75px;
   min-width: 75px;
   max-width: 75px;
 }
 
-.sidebar-wrapper:not(.collapsed) {
-  min-width: 220px;
-  max-width: 220px;
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-wrapper {
+    transition: none;
+  }
 }
 
 .sidebar-wrapper .content {

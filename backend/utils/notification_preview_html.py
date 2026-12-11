@@ -1,5 +1,6 @@
 from __future__ import annotations
 from html import escape
+import pendulum
 
 
 def build_payload_preview_html(
@@ -12,6 +13,7 @@ def build_payload_preview_html(
     """Собрать HTML-страницу с макетом окна агента и блоком вложения."""
     safe_title = escape(title)
     safe_body = escape(body).replace("\n", "<br/>")
+    safe_when = escape(pendulum.now().format("DD.MM.YYYY HH:mm"))
     is_html = _is_html(file_content_type)
     is_image = _is_image(file_content_type)
 
@@ -107,7 +109,7 @@ def build_payload_preview_html(
       display: flex;
       flex-direction: column;
       gap: 6px;
-      padding: 12px 12px 12px 14px;
+      padding: 11px 12px;
       background: var(--fly-bg);
       border: 1px solid var(--fly-border);
       border-radius: var(--radius);
@@ -134,7 +136,7 @@ def build_payload_preview_html(
       flex: 0 0 auto;
       width: 24px;
       height: 24px;
-      margin: -2px -2px 0 0;
+      margin: -4px -4px 0 0;
       border: 0;
       border-radius: 6px;
       background: transparent;
@@ -147,7 +149,13 @@ def build_payload_preview_html(
     }}
     .close:hover {{ background: rgba(32, 33, 36, 0.08); cursor: pointer; }}
     .close:active {{ background: rgba(32, 33, 36, 0.14); }}
-    .close svg {{ display: block; pointer-events: none; }}
+    .close svg {{
+      display: block;
+      width: 14px;
+      height: 14px;
+      pointer-events: none;
+      shape-rendering: geometricPrecision;
+    }}
     .body {{
       margin: 0;
       font-size: 13px;
@@ -156,10 +164,15 @@ def build_payload_preview_html(
       color: var(--fly-body);
       word-break: break-word;
     }}
+    .foot {{
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }}
     .open {{
-      align-self: flex-start;
-      margin: 2px 0 0;
-      padding: 2px 0;
+      margin: 0;
+      padding: 0;
       border: 0;
       background: transparent;
       color: var(--fly-action);
@@ -169,6 +182,14 @@ def build_payload_preview_html(
       transition: color 140ms ease;
     }}
     .open:hover {{ color: var(--fly-action-hover); }}
+    .when {{
+      margin: 0 0 0 auto;
+      font-size: 11px;
+      font-weight: 400;
+      line-height: 1.3;
+      color: var(--fly-muted);
+      white-space: nowrap;
+    }}
     .attachment {{
       background: var(--fly-bg);
       border: 1px solid var(--fly-border);
@@ -223,13 +244,16 @@ def build_payload_preview_html(
         <div class="head">
           <h1 class="title">{safe_title}</h1>
           <button class="close" type="button" title="Закрыть" aria-label="Закрыть">
-            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-              <path d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5" fill="none" stroke="#5f6368" stroke-width="1.6" stroke-linecap="round"/>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#5f6368" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
             </svg>
           </button>
         </div>
         <p class="body">{safe_body}</p>
-        {open_btn}
+        <div class="foot">
+          {open_btn}
+          <p class="when">{safe_when}</p>
+        </div>
       </article>
     </div>
     {attachment}

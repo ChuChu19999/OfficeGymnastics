@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from core.exceptions import NotFoundError
@@ -15,6 +16,8 @@ from services.hr_employees import (
     get_employees_directory_by_logins,
     normalize_ad_login,
 )
+
+_NATURAL_SPLIT = re.compile(r"(\d+)")
 
 _DEFAULT_SORT_BY = "last_seen_at"
 
@@ -91,19 +94,32 @@ def _matches_text(haystack: str | None, needle: str | None) -> bool:
     return needle.strip().lower() in haystack.lower()
 
 
+def _natural_key(value: str) -> tuple[tuple[int, int | str], ...]:
+    """Ключ сортировки с числами как int: 2 < 10, а не лексикографически «10» < «2»."""
+    parts: list[tuple[int, int | str]] = []
+    for part in _NATURAL_SPLIT.split(value):
+        if not part:
+            continue
+        if part.isdigit():
+            parts.append((0, int(part)))
+        else:
+            parts.append((1, part.casefold()))
+    return tuple(parts)
+
+
 def _sort_key(item: RegistrationResponse, sort_by: str):
     value = getattr(item, sort_by, None)
     if isinstance(value, bool):
-        return (0 if value else 1, "")
+        return (0, (0 if value else 1,))
     if value is None:
-        return (1, "")
+        return (1, ())
     if isinstance(value, str):
-        return (0, value.casefold())
+        return (0, _natural_key(value))
     # datetime / date — по ISO, чтобы asc/desc стабильно менял порядок.
     isoformat = getattr(value, "isoformat", None)
     if callable(isoformat):
-        return (0, isoformat())
-    return (0, str(value))
+        return (0, (isoformat(),))
+    return (0, _natural_key(str(value)))
 
 
 async def _collect_registration_items(

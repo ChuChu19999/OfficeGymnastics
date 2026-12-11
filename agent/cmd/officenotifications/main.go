@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
@@ -73,6 +75,16 @@ func runOnce() {
 }
 
 func runDaemon(cfg config.Config) {
+	unlock, err := acquireInstanceLock()
+	if err != nil {
+		if errors.Is(err, errAlreadyRunning) {
+			fmt.Println("агент уже запущен в этой сессии — повторный старт пропущен")
+			return
+		}
+		fatalf("single-instance: %v", err)
+	}
+	defer unlock()
+
 	client := api.New(cfg.APIBaseURL, cfg.AgentToken)
 	sender := notify.Sender{}
 	gate := &notify.Gate{}
@@ -91,21 +103,75 @@ func runDaemon(cfg config.Config) {
 	}
 
 	handler := webhook.NewNotifyHandler(cfg.AgentToken, deliver)
-	serverErr := make(chan error, 1)
-	go func() {
-		serverErr <- webhook.ListenAndServe(cfg.ListenAddr(), handler)
-	}()
-
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	go listenWebhookWithRetry(ctx, cfg.ListenAddr(), handler)
+
 	go func() {
-		runDaemonLoop(ctx, cfg, client, deliver, username, hostname, serverErr)
+		runDaemonLoop(ctx, cfg, client, deliver, username, hostname)
 		notify.QuitMainLoop()
 	}()
 
 	fmt.Printf("agent started: webhook %s, api=%s\n", cfg.ListenAddr(), cfg.APIBaseURL)
 	notify.MainLoop()
+}
+
+var errAlreadyRunning = errors.New("already running")
+
+func isAddrInUse(err error) bool {
+	if err == nil {
+		return false
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return isAddrInUse(opErr.Err)
+	}
+	var sysErr *os.SyscallError
+	if errors.As(err, &sysErr) {
+		return isAddrInUse(sysErr.Err)
+	}
+	// EADDRINUSE / WSAEADDRINUSE — через текст: константа syscall.EADDRINUSE есть не на всех GOOS.
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "address already in use") ||
+		strings.Contains(msg, "only one usage of each socket address")
+}
+
+// listenWebhookWithRetry поднимает приёмник; при занятом порте повторяет, не гася register.
+func listenWebhookWithRetry(ctx context.Context, addr string, handler http.Handler) {
+	backoff := time.Second
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		err := webhook.ListenAndServe(addr, handler)
+		if ctx.Err() != nil {
+			return
+		}
+		if isAddrInUse(err) {
+			fmt.Printf(
+				"webhook %s занят (EADDRINUSE), повтор через %s. Проверьте: ss -lntp | grep %s; pgrep -a officenotifications\n",
+				addr,
+				backoff,
+				addr,
+			)
+		} else {
+			fmt.Printf("webhook server: %v; повтор через %s\n", err, backoff)
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		if backoff < 15*time.Second {
+			backoff *= 2
+			if backoff > 15*time.Second {
+				backoff = 15 * time.Second
+			}
+		}
+	}
 }
 
 func runDaemonLoop(
@@ -114,7 +180,6 @@ func runDaemonLoop(
 	client *api.Client,
 	deliver func(api.DeliveryItem) error,
 	username, hostname string,
-	serverErr <-chan error,
 ) {
 	// Дать слушателю и GTK main loop подняться перед первой регистрацией.
 	time.Sleep(200 * time.Millisecond)
@@ -185,11 +250,6 @@ func runDaemonLoop(
 				timer.Stop()
 				doUnregister()
 				return
-			case err := <-serverErr:
-				timer.Stop()
-				doUnregister()
-				fmt.Fprintf(os.Stderr, "webhook server: %v\n", err)
-				return
 			case <-timer.C:
 			}
 		}
@@ -223,10 +283,6 @@ func runDaemonLoop(
 		case <-ctx.Done():
 			doUnregister()
 			fmt.Println("agent stopped")
-			return
-		case err := <-serverErr:
-			doUnregister()
-			fmt.Fprintf(os.Stderr, "webhook server: %v\n", err)
 			return
 		case <-ticker.C:
 			if !waitJitter(periodicJitter) {

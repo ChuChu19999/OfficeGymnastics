@@ -5,6 +5,8 @@ import { useSchedules, type Schedule } from '@/entities/Schedule';
 import { extractErrorMessage } from '@/shared/lib/errors';
 import { notify } from '@/shared/lib/notify';
 
+export type PayloadActiveFilter = 'all' | 'active' | 'inactive';
+
 const formatSchedule = (schedule: Schedule | undefined): string => {
   if (!schedule) {
     return 'без расписания';
@@ -14,6 +16,17 @@ const formatSchedule = (schedule: Schedule | undefined): string => {
   }
   return schedule.fixed_times.join(', ') || 'без времён';
 };
+
+const includesIgnoreCase = (value: string, needle: string): boolean => {
+  if (!needle.trim()) {
+    return true;
+  }
+  return value.toLocaleLowerCase().includes(needle.trim().toLocaleLowerCase());
+};
+
+/** Сравнение строк с учётом чисел: 2 < 10, а не «10» < «2». */
+export const compareText = (left: string, right: string): number =>
+  left.localeCompare(right, 'ru', { numeric: true, sensitivity: 'base' });
 
 /** Состояние таблицы уведомлений: CRUD, предпросмотр и срочная рассылка. */
 export const usePayloadsTable = () => {
@@ -28,6 +41,15 @@ export const usePayloadsTable = () => {
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [selected, setSelected] = useState<Payload | null>(null);
 
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [activeFilter, setActiveFilter] = useState<PayloadActiveFilter>('all');
+  const [applied, setApplied] = useState({
+    title: '',
+    body: '',
+    activeFilter: 'all' as PayloadActiveFilter,
+  });
+
   const scheduleByPayloadId = useMemo(() => {
     const map = new Map<string, Schedule>();
     for (const item of schedulesQuery.data ?? []) {
@@ -36,7 +58,43 @@ export const usePayloadsTable = () => {
     return map;
   }, [schedulesQuery.data]);
 
-  const data = useMemo(() => payloadsQuery.data ?? [], [payloadsQuery.data]);
+  const data = useMemo(() => {
+    const items = payloadsQuery.data ?? [];
+    return items.filter(item => {
+      if (!includesIgnoreCase(item.title, applied.title)) {
+        return false;
+      }
+      if (!includesIgnoreCase(item.body, applied.body)) {
+        return false;
+      }
+      if (applied.activeFilter === 'active' && !item.is_active) {
+        return false;
+      }
+      if (applied.activeFilter === 'inactive' && item.is_active) {
+        return false;
+      }
+      return true;
+    });
+  }, [payloadsQuery.data, applied]);
+
+  const applyFilters = () => {
+    setApplied({
+      title,
+      body,
+      activeFilter,
+    });
+  };
+
+  const resetFilters = () => {
+    setTitle('');
+    setBody('');
+    setActiveFilter('all');
+    setApplied({
+      title: '',
+      body: '',
+      activeFilter: 'all',
+    });
+  };
 
   const getScheduleSummary = (payloadId: string): string => {
     return formatSchedule(scheduleByPayloadId.get(payloadId));
@@ -101,9 +159,17 @@ export const usePayloadsTable = () => {
 
   return {
     data,
-    isLoading: payloadsQuery.isLoading || schedulesQuery.isLoading,
+    isLoading: (payloadsQuery.isLoading || schedulesQuery.isLoading) && payloadsQuery.data == null,
     isUpdating: updatePayload.isPending,
     getScheduleSummary,
+    title,
+    setTitle,
+    body,
+    setBody,
+    activeFilter,
+    setActiveFilter,
+    applyFilters,
+    resetFilters,
     createOpen,
     setCreateOpen,
     editOpen,

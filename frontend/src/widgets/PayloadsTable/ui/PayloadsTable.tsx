@@ -7,6 +7,7 @@ import type { Payload } from '@/entities/Payload';
 import { resolveApiUrl } from '@/shared/config';
 import { Button } from '@/shared/ui/Button';
 import { ConfirmationModal } from '@/shared/ui/ConfirmationModal';
+import { Input, Select } from '@/shared/ui/FormItems';
 import {
   DeleteOutlined,
   EditOutlined,
@@ -15,7 +16,7 @@ import {
   ThunderboltOutlined,
 } from '@/shared/ui/icons';
 import { Tooltip } from '@/shared/ui/Tooltip';
-import { usePayloadsTable } from '../model/usePayloadsTable';
+import { compareText, usePayloadsTable, type PayloadActiveFilter } from '../model/usePayloadsTable';
 import type { ColumnsType } from 'antd/es/table';
 import './PayloadsTable.css';
 
@@ -41,6 +42,7 @@ const PayloadsTable = () => {
       dataIndex: 'title',
       key: 'title',
       width: 200,
+      sorter: (a, b) => compareText(a.title, b.title),
       ellipsis: { showTitle: false },
       render: (_value, record) => <EllipsisCell text={record.title} />,
     },
@@ -48,6 +50,7 @@ const PayloadsTable = () => {
       title: 'Текст',
       dataIndex: 'body',
       key: 'body',
+      sorter: (a, b) => compareText(a.body, b.body),
       ellipsis: { showTitle: false },
       render: (_value, record) => <EllipsisCell text={record.body} />,
     },
@@ -55,6 +58,7 @@ const PayloadsTable = () => {
       title: 'Расписание',
       key: 'schedule',
       width: 180,
+      sorter: (a, b) => compareText(table.getScheduleSummary(a.id), table.getScheduleSummary(b.id)),
       ellipsis: { showTitle: false },
       render: (_value, record) => <EllipsisCell text={table.getScheduleSummary(record.id)} />,
     },
@@ -63,6 +67,7 @@ const PayloadsTable = () => {
       dataIndex: 'is_active',
       key: 'is_active',
       width: 100,
+      sorter: (a, b) => Number(a.is_active) - Number(b.is_active),
       render: (value: boolean, record) => (
         <Switch
           checked={value}
@@ -134,6 +139,38 @@ const PayloadsTable = () => {
       </div>
 
       <div className="payloads-table">
+        <div className="payloads-table-filters">
+          <Input
+            allowClear
+            placeholder="Заголовок"
+            value={table.title}
+            onChange={event => table.setTitle(event.target.value)}
+            onPressEnter={table.applyFilters}
+          />
+          <Input
+            allowClear
+            placeholder="Текст"
+            value={table.body}
+            onChange={event => table.setBody(event.target.value)}
+            onPressEnter={table.applyFilters}
+          />
+          <Select
+            value={table.activeFilter}
+            onChange={value => table.setActiveFilter(value as PayloadActiveFilter)}
+            options={[
+              { value: 'all', label: 'Все' },
+              { value: 'active', label: 'Активные' },
+              { value: 'inactive', label: 'Неактивные' },
+            ]}
+          />
+          <div className="payloads-table-filters-actions">
+            <Button type="primary" onClick={table.applyFilters}>
+              Найти
+            </Button>
+            <Button onClick={table.resetFilters}>Сбросить</Button>
+          </div>
+        </div>
+
         <div className="payloads-table-body">
           <Table<Payload>
             rowKey="id"
@@ -146,7 +183,9 @@ const PayloadsTable = () => {
               pageSizeOptions: ['10', '20', '50'],
               showTotal: total => `Всего: ${total}`,
             }}
-            locale={{ emptyText: 'Нет уведомлений' }}
+            sortDirections={['ascend', 'descend']}
+            showSorterTooltip={false}
+            locale={{ emptyText: 'Уведомления не найдены' }}
             scroll={{ x: 1200 }}
           />
         </div>
