@@ -7,6 +7,10 @@
   border-top: 1px solid #e8e8e8;
 }
 
+.edit-payload-exclusions-mode {
+  margin-bottom: 4px;
+}
+
 .edit-payload-exclusions-header {
   display: flex;
   align-items: center;

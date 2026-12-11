@@ -15,7 +15,7 @@ export interface ScheduleFormValues {
 export const hasScheduleMode = (mode: ScheduleModeFormValue): mode is ScheduleMode =>
   mode === 'fixed_times' || mode === 'interval';
 
-/** Разобрать времена из строки «10:00, 12:30». */
+/** Разобрать время показа из строки «10:00, 12:30». */
 export const parseFixedTimes = (value: string | undefined): string[] =>
   (value ?? '')
     .split(/[,;\n]+/)

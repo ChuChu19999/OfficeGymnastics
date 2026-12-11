@@ -1,5 +1,7 @@
 import { axiosInstance } from '@/shared/config';
 
+export type ExclusionMode = 'exclude' | 'include_only';
+
 export interface Payload {
   id: string;
   file_id: string | null;
@@ -9,6 +11,7 @@ export interface Payload {
   file_checksum: string | null;
   has_file: boolean;
   is_active: boolean;
+  exclusion_mode: ExclusionMode;
   preview_url: string;
   created_at: string;
   updated_at: string;
@@ -18,12 +21,14 @@ export interface PayloadCreate {
   title: string;
   body: string;
   is_active?: boolean;
+  exclusion_mode?: ExclusionMode;
 }
 
 export interface PayloadUpdate {
   title?: string;
   body?: string;
   is_active?: boolean;
+  exclusion_mode?: ExclusionMode;
 }
 
 export const payloadsApi = {

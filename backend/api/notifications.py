@@ -228,7 +228,7 @@ async def create_schedule(body: ScheduleCreate, db: DbSession):
     "/schedules/{schedule_id}",
     response_model=ScheduleResponse,
     summary="Обновить расписание",
-    description="Поменять режим, времена или интервал расписания.",
+    description="Поменять режим, время показа или интервал расписания.",
 )
 @IsAuthenticated
 async def update_schedule(schedule_id: UUID, body: ScheduleUpdate, db: DbSession):

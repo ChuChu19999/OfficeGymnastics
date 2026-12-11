@@ -1,2 +1,8 @@
-export { payloadsApi, type Payload, type PayloadCreate, type PayloadUpdate } from './payloads';
+export {
+  payloadsApi,
+  type ExclusionMode,
+  type Payload,
+  type PayloadCreate,
+  type PayloadUpdate,
+} from './payloads';
 export { payloadKeys } from './payloadKeys';

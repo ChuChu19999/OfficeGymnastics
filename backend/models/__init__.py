@@ -1,5 +1,6 @@
 from models.notification import (
     AgentRegistration,
+    ExclusionMode,
     NotificationDelivery,
     NotificationExclusion,
     NotificationFile,
@@ -10,6 +11,7 @@ from models.notification import (
 
 __all__ = [
     "AgentRegistration",
+    "ExclusionMode",
     "NotificationDelivery",
     "NotificationExclusion",
     "NotificationFile",

@@ -14,7 +14,7 @@ const formatSchedule = (schedule: Schedule | undefined): string => {
   if (schedule.mode === 'interval') {
     return `каждые ${schedule.interval_minutes ?? '—'} мин`;
   }
-  return schedule.fixed_times.join(', ') || 'без времён';
+  return schedule.fixed_times.join(', ') || 'без времени показа';
 };
 
 const includesIgnoreCase = (value: string, needle: string): boolean => {

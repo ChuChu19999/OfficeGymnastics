@@ -12,6 +12,7 @@ from core.exceptions import DomainValidationError, NotFoundError
 from core.logger import logger
 from models.notification import (
     AgentRegistration,
+    ExclusionMode,
     NotificationDelivery,
     NotificationExclusion,
     NotificationFile,
@@ -65,7 +66,7 @@ def _interval_slot_minutes(
     work_start: time | None,
     work_end: time | None,
 ) -> set[int]:
-    """Собрать минуты суток для interval — как список времён у fixed_times.
+    """Собрать минуты суток для interval — как время показа у fixed_times.
 
     Оба края окна заданы → слоты в [work_start, work_end).
     Иначе → слоты с 00:00 до 24:00 (последний на сетке, для 5 мин это 23:55).
@@ -139,6 +140,7 @@ def payload_to_response(payload: NotificationPayload) -> PayloadResponse:
         file_checksum=file_meta.checksum if file_meta else None,
         has_file=payload.file_id is not None,
         is_active=payload.is_active,
+        exclusion_mode=payload.exclusion_mode or ExclusionMode.EXCLUDE.value,
         preview_url=f"/api/v1/payloads/{payload.id}/preview",
         created_at=payload.created_at,
         updated_at=payload.updated_at,
@@ -261,6 +263,7 @@ async def create_payload(db: AsyncSession, data: PayloadCreate) -> PayloadRespon
         title=data.title.strip(),
         body=data.body.strip(),
         is_active=data.is_active,
+        exclusion_mode=data.exclusion_mode,
     )
     created = await repo.create_payload(db, entity)
     return payload_to_response(created)
@@ -329,6 +332,8 @@ async def update_payload(db: AsyncSession, payload_id: UUID, data: PayloadUpdate
         entity.body = data.body.strip()
     if "is_active" in fields and data.is_active is not None:
         entity.is_active = data.is_active
+    if "exclusion_mode" in fields and data.exclusion_mode is not None:
+        entity.exclusion_mode = data.exclusion_mode
     await flush_entity(db)
     refreshed = await require_payload_by_id(db, payload_id)
     return payload_to_response(refreshed)
@@ -350,7 +355,7 @@ async def create_schedule(db: AsyncSession, data: ScheduleCreate) -> Notificatio
     await require_payload_by_id(db, data.payload_id)
     if data.mode == ScheduleMode.FIXED_TIMES.value:
         if not data.fixed_times:
-            raise DomainValidationError("Для fixed_times нужен непустой список времён")
+            raise DomainValidationError("Для фиксированного расписания укажите время показа")
         for item in data.fixed_times:
             _parse_hhmm(item)
     if data.mode == ScheduleMode.INTERVAL.value and not data.interval_minutes:
@@ -383,7 +388,7 @@ async def update_schedule(db: AsyncSession, schedule_id: UUID, data: ScheduleUpd
     interval_minutes = data.interval_minutes if "interval_minutes" in fields else entity.interval_minutes
     if mode == ScheduleMode.FIXED_TIMES.value:
         if not fixed_times:
-            raise DomainValidationError("Для fixed_times нужен непустой список времён")
+            raise DomainValidationError("Для фиксированного расписания укажите время показа")
         for item in fixed_times:
             _parse_hhmm(item)
     if mode == ScheduleMode.INTERVAL.value and not interval_minutes:
@@ -458,15 +463,36 @@ async def _try_create_delivery(db: AsyncSession, entity: NotificationDelivery) -
         return None
 
 
-def _is_excluded(
+def _matches_exclusion_list(
     exclusions: list[NotificationExclusion],
     *,
     payload_id: UUID,
     username: str,
     hostname: str,
 ) -> bool:
+    """Проверить, попадает ли агент под хотя бы одно исключение уведомления."""
     relevant = [ex for ex in exclusions if ex.payload_id is None or ex.payload_id == payload_id]
     return any(exclusion_matches(ex, username=username, hostname=hostname) for ex in relevant)
+
+
+def _should_skip_by_exclusions(
+    exclusions: list[NotificationExclusion],
+    *,
+    payload_id: UUID,
+    username: str,
+    hostname: str,
+    exclusion_mode: str,
+) -> bool:
+    """Решить, пропускать ли агента: exclude — совпавших; include_only — всех, кроме совпавших."""
+    matched = _matches_exclusion_list(
+        exclusions,
+        payload_id=payload_id,
+        username=username,
+        hostname=hostname,
+    )
+    if exclusion_mode == ExclusionMode.INCLUDE_ONLY.value:
+        return not matched
+    return matched
 
 
 async def register_agent(db: AsyncSession, data: AgentRegisterRequest) -> AgentRegisterResponse:
@@ -618,11 +644,12 @@ async def _fan_out_to_registrations(
     urgent = _priority_is_urgent(priority)
 
     for registration in registrations:
-        if _is_excluded(
+        if _should_skip_by_exclusions(
             exclusions,
             payload_id=payload.id,
             username=registration.username,
             hostname=registration.hostname,
+            exclusion_mode=payload.exclusion_mode or ExclusionMode.EXCLUDE.value,
         ):
             continue
         targeted += 1

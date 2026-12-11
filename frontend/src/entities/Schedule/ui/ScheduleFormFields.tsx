@@ -26,7 +26,7 @@ export const ScheduleFormFields = () => {
       {mode === 'fixed_times' ? (
         <Form.Item
           name="fixed_times_text"
-          label="Времена (через запятую)"
+          label="Время показа (через запятую)"
           rules={[{ required: true, message: 'Укажите хотя бы одно время' }]}
         >
           <Input placeholder="10:00, 12:30, 15:00" />

@@ -3,7 +3,7 @@ import { PayloadImageField, type Payload } from '@/entities/Payload';
 import { ScheduleFormFields } from '@/entities/Schedule';
 import { Button } from '@/shared/ui/Button';
 import { ConfirmationModal } from '@/shared/ui/ConfirmationModal';
-import { Input, InputText } from '@/shared/ui/FormItems';
+import { Input, InputText, Select } from '@/shared/ui/FormItems';
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/Modal';
 import { useEditPayloadModal } from '../model/useEditPayloadModal';
@@ -31,6 +31,8 @@ const ExclusionFields = () => (
 
 const EditPayloadModal = ({ open, payload, onClose, onSuccess }: EditPayloadModalProps) => {
   const modal = useEditPayloadModal({ open, payload, onClose, onSuccess });
+  const exclusionMode = Form.useWatch('exclusion_mode', modal.form) ?? 'exclude';
+  const isIncludeOnly = exclusionMode === 'include_only';
 
   if (!open || !payload) {
     return null;
@@ -79,67 +81,88 @@ const EditPayloadModal = ({ open, payload, onClose, onSuccess }: EditPayloadModa
             <Switch />
           </Form.Item>
           <ScheduleFormFields />
-        </Form>
 
-        <div className="edit-payload-exclusions">
-          <div className="edit-payload-exclusions-header">
-            <span className="edit-payload-exclusions-title">Исключения</span>
-            <Button
-              type="link"
-              size="small"
-              icon={<PlusOutlined />}
-              onClick={() => modal.setCreateExclusionOpen(true)}
+          <div className="edit-payload-exclusions">
+            <div className="edit-payload-exclusions-header">
+              <span className="edit-payload-exclusions-title">
+                {isIncludeOnly ? 'Получатели' : 'Исключения'}
+              </span>
+              <Button
+                type="link"
+                size="small"
+                icon={<PlusOutlined />}
+                onClick={() => modal.setCreateExclusionOpen(true)}
+              >
+                Добавить
+              </Button>
+            </div>
+            <Form.Item
+              name="exclusion_mode"
+              label="Режим исключения"
+              className="edit-payload-exclusions-mode"
+              tooltip="Исключить указанных — уведомление получат все, кроме людей из списка. Только указанные — уведомление получат только люди из списка."
             >
-              Добавить
-            </Button>
+              <Select
+                options={[
+                  { value: 'exclude', label: 'Исключить указанных' },
+                  { value: 'include_only', label: 'Только указанные' },
+                ]}
+              />
+            </Form.Item>
+            {modal.exclusions.length === 0 ? (
+              <p className="edit-payload-exclusions-empty">
+                {isIncludeOnly
+                  ? 'Список пуст — уведомление никому не уйдёт'
+                  : 'Пока нет исключений'}
+              </p>
+            ) : (
+              <ul className="edit-payload-exclusions-list">
+                {modal.exclusions.map(item => (
+                  <li key={item.id} className="edit-payload-exclusions-item">
+                    <div className="edit-payload-exclusions-main">
+                      <span className="edit-payload-exclusions-name">
+                        {item.reason || 'Без причины'}
+                      </span>
+                      <span className="edit-payload-exclusions-meta">
+                        {[
+                          item.username ? `логин ${item.username}` : null,
+                          item.hostname ? `ПК ${item.hostname}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'любой пользователь / любой ПК'}
+                      </span>
+                    </div>
+                    <div className="edit-payload-exclusions-actions">
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<EditOutlined />}
+                        aria-label={
+                          isIncludeOnly ? 'Редактировать получателя' : 'Редактировать исключение'
+                        }
+                        className="edit-payload-exclusions-edit"
+                        onClick={() => modal.openEditExclusion(item)}
+                      />
+                      <Button
+                        type="text"
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        aria-label={isIncludeOnly ? 'Удалить получателя' : 'Удалить исключение'}
+                        onClick={() => modal.openDeleteExclusion(item)}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-          {modal.exclusions.length === 0 ? (
-            <p className="edit-payload-exclusions-empty">Пока нет исключений</p>
-          ) : (
-            <ul className="edit-payload-exclusions-list">
-              {modal.exclusions.map(item => (
-                <li key={item.id} className="edit-payload-exclusions-item">
-                  <div className="edit-payload-exclusions-main">
-                    <span className="edit-payload-exclusions-name">
-                      {item.reason || 'Без причины'}
-                    </span>
-                    <span className="edit-payload-exclusions-meta">
-                      {[
-                        item.username ? `логин ${item.username}` : null,
-                        item.hostname ? `ПК ${item.hostname}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || 'любой пользователь / любой ПК'}
-                    </span>
-                  </div>
-                  <div className="edit-payload-exclusions-actions">
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<EditOutlined />}
-                      aria-label="Редактировать исключение"
-                      className="edit-payload-exclusions-edit"
-                      onClick={() => modal.openEditExclusion(item)}
-                    />
-                    <Button
-                      type="text"
-                      size="small"
-                      danger
-                      icon={<DeleteOutlined />}
-                      aria-label="Удалить исключение"
-                      onClick={() => modal.openDeleteExclusion(item)}
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        </Form>
       </Modal>
 
       {modal.createExclusionOpen ? (
         <Modal
-          header="Добавление исключения"
+          header={isIncludeOnly ? 'Добавление получателя' : 'Добавление исключения'}
           onClose={() => modal.setCreateExclusionOpen(false)}
           onCancel={() => modal.setCreateExclusionOpen(false)}
           onSave={() => {
@@ -158,7 +181,7 @@ const EditPayloadModal = ({ open, payload, onClose, onSuccess }: EditPayloadModa
 
       {modal.editExclusionOpen && modal.selectedExclusion ? (
         <Modal
-          header="Редактирование исключения"
+          header={isIncludeOnly ? 'Редактирование получателя' : 'Редактирование исключения'}
           onClose={modal.closeEditExclusion}
           onCancel={modal.closeEditExclusion}
           onSave={() => {
@@ -178,8 +201,12 @@ const EditPayloadModal = ({ open, payload, onClose, onSuccess }: EditPayloadModa
       {modal.deleteExclusionOpen && modal.selectedExclusion ? (
         <ConfirmationModal
           open={modal.deleteExclusionOpen}
-          title="Удаление исключения"
-          message={`Удалить исключение «${modal.deleteExclusionLabel}»?`}
+          title={isIncludeOnly ? 'Удаление получателя' : 'Удаление исключения'}
+          message={
+            isIncludeOnly
+              ? `Удалить получателя «${modal.deleteExclusionLabel}»?`
+              : `Удалить исключение «${modal.deleteExclusionLabel}»?`
+          }
           confirmText="Подтвердить"
           cancelText="Отмена"
           modalWidth="450"

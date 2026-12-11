@@ -1,6 +1,7 @@
 export {
   payloadsApi,
   payloadKeys,
+  type ExclusionMode,
   type Payload,
   type PayloadCreate,
   type PayloadUpdate,

@@ -27,6 +27,13 @@ class ScheduleMode(enum.StrEnum):
     INTERVAL = "interval"
 
 
+class ExclusionMode(enum.StrEnum):
+    """Как список исключений влияет на рассылку уведомления."""
+
+    EXCLUDE = "exclude"
+    INCLUDE_ONLY = "include_only"
+
+
 class NotificationFile(BaseModel):
     """Файл уведомления (изображение и т.п.), отдельно от содержимого."""
 
@@ -45,6 +52,13 @@ class NotificationPayload(BaseModel):
     """Конкретное уведомление (заголовок, текст, опционально вложение)."""
 
     __tablename__ = "notification_payloads"
+    __table_args__ = (
+        CheckConstraint(
+            "exclusion_mode IN ('exclude', 'include_only')",
+            name="ck_notification_payloads_exclusion_mode",
+        ),
+        {"schema": get_database_schema()},
+    )
 
     file_id: Mapped[UUID | None] = mapped_column(
         ForeignKey(f"{get_database_schema()}.notification_files.id", ondelete="SET NULL"),
@@ -54,6 +68,13 @@ class NotificationPayload(BaseModel):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # exclude — не слать совпавшим; include_only — слать только совпавшим.
+    exclusion_mode: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=ExclusionMode.EXCLUDE.value,
+        server_default=ExclusionMode.EXCLUDE.value,
+    )
 
     file: Mapped[NotificationFile | None] = relationship(back_populates="payloads")
     schedules: Mapped[list[NotificationSchedule]] = relationship(back_populates="payload")
@@ -89,7 +110,7 @@ class NotificationSchedule(BaseModel):
 
 
 class NotificationExclusion(BaseModel):
-    """Исключение: кому не слать (пустое поле = «любой»), действует пока не удалено."""
+    """Запись списка: кого исключить или кому слать (режим на payload), пустое поле = «любой»."""
 
     __tablename__ = "notification_exclusions"
 

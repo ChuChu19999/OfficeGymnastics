@@ -3,10 +3,11 @@ from datetime import datetime, time
 from typing import Annotated
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
-from models.notification import ScheduleMode
+from models.notification import ExclusionMode, ScheduleMode
 from schemas.common import make_enum_validator
 
 ScheduleModeField = Annotated[str, make_enum_validator(ScheduleMode)]
+ExclusionModeField = Annotated[str, make_enum_validator(ExclusionMode)]
 
 
 class PayloadCreate(BaseModel):
@@ -37,6 +38,13 @@ class PayloadCreate(BaseModel):
         default=True,
         description="Активно ли уведомление. Выключенное система не берёт.",
     )
+    exclusion_mode: ExclusionModeField = Field(
+        default=ExclusionMode.EXCLUDE.value,
+        description=(
+            "Режим исключения: exclude — уведомление получат все, кроме людей из списка; "
+            "include_only — уведомление получат только люди из списка."
+        ),
+    )
 
 
 class PayloadUpdate(BaseModel):
@@ -54,6 +62,10 @@ class PayloadUpdate(BaseModel):
     is_active: bool | None = Field(
         default=None,
         description="Активно ли уведомление. Не передавайте поле, если менять не нужно.",
+    )
+    exclusion_mode: ExclusionModeField | None = Field(
+        default=None,
+        description=("Новый режим исключения: exclude или include_only. Не передавайте поле, если менять не нужно."),
     )
 
 
@@ -74,6 +86,12 @@ class PayloadResponse(BaseModel):
     )
     has_file: bool = Field(default=False, description="Есть ли вложение у этого уведомления.")
     is_active: bool = Field(description="Активно ли уведомление.")
+    exclusion_mode: str = Field(
+        description=(
+            "Режим исключения: exclude — уведомление получат все, кроме людей из списка; "
+            "include_only — уведомление получат только люди из списка."
+        ),
+    )
     preview_url: str = Field(
         description="Ссылка на предпросмотр в браузере (макет тоста и вложение).",
     )
@@ -109,7 +127,7 @@ class ScheduleCreate(BaseModel):
     )
     fixed_times: list[str] = Field(
         default_factory=list,
-        description="Времена показа через список, например 10:00, 12:30 (для mode = fixed_times). Для interval — пустой список.",
+        description="Время показа через список, например 10:00, 12:30 (для mode = fixed_times). Для interval — пустой список.",
         examples=[["10:00", "12:30", "15:00", "17:00"]],
     )
     interval_minutes: int | None = Field(
@@ -148,7 +166,7 @@ class ScheduleUpdate(BaseModel):
     )
     fixed_times: list[str] | None = Field(
         default=None,
-        description="Новый список времён для fixed_times. Не передавайте поле, если менять не нужно.",
+        description="Новое время показа для fixed_times. Не передавайте поле, если менять не нужно.",
     )
     interval_minutes: int | None = Field(
         default=None,
@@ -179,7 +197,7 @@ class ScheduleResponse(BaseModel):
     id: UUID = Field(description="Идентификатор расписания.")
     payload_id: UUID = Field(description="К какому уведомлению относится.")
     mode: str = Field(description="Режим расписания: fixed_times — в заданные часы; interval — каждые N минут.")
-    fixed_times: list[str] = Field(description="Времена показа (для fixed_times).")
+    fixed_times: list[str] = Field(description="Время показа (для fixed_times).")
     interval_minutes: int | None = Field(description="Интервал в минутах (для interval).")
     workdays_only: bool = Field(description="Только будни.")
     work_start: time | None = Field(description="Начало работы.")

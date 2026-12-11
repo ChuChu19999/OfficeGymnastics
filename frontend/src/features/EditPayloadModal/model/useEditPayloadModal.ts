@@ -29,7 +29,10 @@ import { extractErrorMessage } from '@/shared/lib/errors';
 import { toDisplayString } from '@/shared/lib/formatting';
 import { notify } from '@/shared/lib/notify';
 
-type EditPayloadFormValues = PayloadUpdate & ScheduleFormValues;
+type EditPayloadFormValues = PayloadUpdate &
+  ScheduleFormValues & {
+    exclusion_mode?: Payload['exclusion_mode'];
+  };
 
 export interface UseEditPayloadModalParams {
   open: boolean;
@@ -89,6 +92,7 @@ export const useEditPayloadModal = ({
       title: payload.title,
       body: payload.body,
       is_active: payload.is_active,
+      exclusion_mode: payload.exclusion_mode ?? 'exclude',
       mode: schedule?.mode ?? null,
       fixed_times_text: schedule?.fixed_times.join(', ') ?? '',
       interval_minutes: schedule?.interval_minutes ?? null,
@@ -148,6 +152,7 @@ export const useEditPayloadModal = ({
         title: values.title?.trim(),
         body: values.body?.trim(),
         is_active: values.is_active,
+        exclusion_mode: values.exclusion_mode,
       });
       if (imageFile) {
         await payloadsApi.uploadImage(payload.id, imageFile);
