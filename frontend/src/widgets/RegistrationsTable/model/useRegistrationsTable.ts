@@ -6,7 +6,7 @@ import {
   type RegistrationListParams,
 } from '@/entities/Registration';
 import type { TablePaginationConfig, TableProps } from 'antd';
-import type { FilterValue, SorterResult } from 'antd/es/table/interface';
+import type { FilterValue, SorterResult, TableCurrentDataSource } from 'antd/es/table/interface';
 
 export type ActiveFilter = 'all' | 'active' | 'inactive';
 
@@ -98,10 +98,19 @@ export const useRegistrationsTable = () => {
   const handleTableChange: TableProps<Registration>['onChange'] = (
     pagination: TablePaginationConfig,
     _filters: Record<string, FilterValue | null>,
-    sorter: SorterResult<Registration> | SorterResult<Registration>[]
+    sorter: SorterResult<Registration> | SorterResult<Registration>[],
+    extra: TableCurrentDataSource<Registration>
   ) => {
     const nextSize = pagination.pageSize ?? DEFAULT_PAGE_SIZE;
     setPageSize(nextSize);
+
+    // При листании antd всё равно передаёт текущий sorter. Если сортировка ещё
+    // не выбиралась в UI, у sorter нет order — ниже это ошибочно считалось
+    // сбросом сортировки и возвращало страницу на 1.
+    if (extra.action === 'paginate') {
+      setPage(pagination.current ?? 1);
+      return;
+    }
 
     const single = Array.isArray(sorter) ? sorter[0] : sorter;
     const rawField = single?.columnKey ?? single?.field;
