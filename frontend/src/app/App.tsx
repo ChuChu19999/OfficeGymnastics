@@ -4,18 +4,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntApp, ConfigProvider } from 'antd';
 import ruRU from 'antd/locale/ru_RU';
 import { AccessDeniedPage } from '@/pages/AccessDeniedPage';
+import { HomePage } from '@/pages/HomePage';
 import { LoadingPage } from '@/pages/LoadingPage';
 import { NotifyProvider } from '@/shared/lib/notify';
 import { AppErrorBoundary } from './AppErrorBoundary';
 import { DevAuthGate, useAuthBootstrap, useAxiosInterceptors } from './auth';
 import { AppLayout } from './layouts';
-import {
-  HelpPage,
-  HomePage,
-  NotFoundPage,
-  NotificationsPage,
-  RegistrationsPage,
-} from './lazyPages';
+import { HelpPage, NotFoundPage, NotificationsPage, RegistrationsPage } from './lazyPages';
 
 import '@/shared/assets';
 import './App.css';
