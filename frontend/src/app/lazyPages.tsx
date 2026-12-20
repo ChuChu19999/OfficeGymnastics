@@ -1,6 +1,5 @@
 import { lazyNamedPage } from '@/shared/lib/lazy';
 
-export const HomePage = lazyNamedPage(() => import('@/pages/HomePage'), 'HomePage');
 export const NotificationsPage = lazyNamedPage(
   () => import('@/pages/NotificationsPage'),
   'NotificationsPage'
