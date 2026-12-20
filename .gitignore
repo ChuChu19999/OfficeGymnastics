@@ -12,6 +12,7 @@ backend/frontend_dist/
 
 # ENV
 .env
+.env.local
 
 # IDE и редакторы
 .idea/
