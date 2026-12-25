@@ -15,9 +15,16 @@ pkill -f '/usr/bin/officegymnastics' 2>/dev/null || true
 pkill -f '/usr/bin/officenotifications' 2>/dev/null || true
 sleep 1
 
+# Шрифт в системном каталоге — WebKit берёт HeliosCond через fontconfig.
+if command -v fc-cache >/dev/null 2>&1; then
+  fc-cache -f /usr/share/fonts/truetype/officenotifications >/dev/null 2>&1 || true
+fi
+
 BOOTSTRAP_WAIT_SEC="${OFFICE_NOTIFICATIONS_BOOTSTRAP_WAIT:-60}"
 
-# Собрать строку env для запуска агента в графической сессии.
+# Собрать аргументы systemd-run для запуска агента в графической сессии.
+# Процесс должен жить вне session scope установщика: иначе systemd шлёт SIGTERM
+# агенту вместе с runuser/SSH сразу после регистрации.
 build_session_env() {
   user=$1
   runtime=$2
@@ -30,30 +37,57 @@ build_session_env() {
     wayland_display="wayland-1"
   fi
 
-  SESSION_RUN_ENV="env XDG_RUNTIME_DIR=${runtime}"
-  SESSION_RUN_ENV="${SESSION_RUN_ENV} DBUS_SESSION_BUS_ADDRESS=unix:path=${runtime}/bus"
-  SESSION_RUN_ENV="${SESSION_RUN_ENV} OFFICE_NOTIFICATIONS_BOOTSTRAP=1"
-
-  if [ -n "$wayland_display" ]; then
-    SESSION_RUN_ENV="${SESSION_RUN_ENV} WAYLAND_DISPLAY=${wayland_display} XDG_SESSION_TYPE=wayland"
-  fi
-
-  if [ -n "$display" ]; then
-    SESSION_RUN_ENV="${SESSION_RUN_ENV} DISPLAY=${display}"
-  elif [ -z "$wayland_display" ]; then
-    SESSION_RUN_ENV="${SESSION_RUN_ENV} DISPLAY=:0"
-  fi
-
   home=$(getent passwd "$user" | cut -d: -f6)
+  SESSION_HOME="$home"
+  SESSION_RUNTIME="$runtime"
+  SESSION_DISPLAY="$display"
+  SESSION_WAYLAND="$wayland_display"
+  SESSION_XAUTHORITY=""
   if [ -n "$home" ] && [ -f "${home}/.Xauthority" ]; then
-    SESSION_RUN_ENV="${SESSION_RUN_ENV} XAUTHORITY=${home}/.Xauthority"
+    SESSION_XAUTHORITY="${home}/.Xauthority"
   fi
+}
+
+# Запустить агента в transient unit пользователя, не в сессии apt/dpkg.
+# stdout/stderr — в journal: на Astra 1.8 запись unit в файл установщика даёт EACCES.
+start_agent_detached() {
+  user=$1
+  unit=$2
+  bin=$3
+  gid=$(id -g "$user")
+
+  systemctl stop "$unit" >/dev/null 2>&1 || true
+  systemctl reset-failed "$unit" >/dev/null 2>&1 || true
+
+  set -- systemd-run --quiet --collect --unit="$unit" --uid="$user" --gid="$gid" \
+    --setenv=USER="$user" \
+    --setenv=LOGNAME="$user" \
+    --setenv=XDG_RUNTIME_DIR="$SESSION_RUNTIME" \
+    --setenv=DBUS_SESSION_BUS_ADDRESS="unix:path=${SESSION_RUNTIME}/bus" \
+    --setenv=OFFICE_NOTIFICATIONS_BOOTSTRAP=1
+
+  if [ -n "$SESSION_HOME" ]; then
+    set -- "$@" --setenv=HOME="$SESSION_HOME"
+  fi
+  if [ -n "$SESSION_WAYLAND" ]; then
+    set -- "$@" --setenv=WAYLAND_DISPLAY="$SESSION_WAYLAND" --setenv=XDG_SESSION_TYPE=wayland
+  fi
+  if [ -n "$SESSION_DISPLAY" ]; then
+    set -- "$@" --setenv=DISPLAY="$SESSION_DISPLAY"
+  elif [ -z "$SESSION_WAYLAND" ]; then
+    set -- "$@" --setenv=DISPLAY=:0
+  fi
+  if [ -n "$SESSION_XAUTHORITY" ]; then
+    set -- "$@" --setenv=XAUTHORITY="$SESSION_XAUTHORITY"
+  fi
+
+  "$@" "$bin"
 }
 
 # Дождаться registered: ; ошибки register/gtk печатаем в консоль установки.
 wait_registered() {
   user=$1
-  log_file=$2
+  unit=$2
   uid_num=$3
   deadline=$(( $(date +%s) + BOOTSTRAP_WAIT_SEC ))
   last_err=""
@@ -61,19 +95,20 @@ wait_registered() {
   echo "Ожидание регистрации агента (пользователь ${user}, до ${BOOTSTRAP_WAIT_SEC} с)..."
 
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    if grep -q '^registered:' "$log_file" 2>/dev/null; then
-      grep '^registered:' "$log_file" | tail -n 1
+    unit_log=$(journalctl -u "$unit" --no-pager -o cat 2>/dev/null || true)
+    if printf '%s\n' "$unit_log" | grep -q '^registered:'; then
+      printf '%s\n' "$unit_log" | grep '^registered:' | tail -n 1
       echo "Регистрация успешна (пользователь ${user})."
       return 0
     fi
 
     if ! pgrep -u "$uid_num" -f '/usr/bin/officenotifications' >/dev/null 2>&1; then
       echo "Агент завершился до регистрации (пользователь ${user}). Вывод:" >&2
-      cat "$log_file" >&2 || true
+      printf '%s\n' "$unit_log" >&2
       return 1
     fi
 
-    err_line=$(grep -E '^(register error:|register skip:|gtk:|bootstrap:)' "$log_file" 2>/dev/null | tail -n 1 || true)
+    err_line=$(printf '%s\n' "$unit_log" | grep -E '^(register error:|register skip:|gtk:|bootstrap:)' | tail -n 1 || true)
     if [ -n "$err_line" ] && [ "$err_line" != "$last_err" ]; then
       echo "$err_line" >&2
       last_err=$err_line
@@ -83,7 +118,7 @@ wait_registered() {
   done
 
   echo "Таймаут регистрации агента (пользователь ${user}). Вывод:" >&2
-  cat "$log_file" >&2 || true
+  journalctl -u "$unit" --no-pager -o cat >&2 || true
   return 1
 }
 
@@ -134,19 +169,18 @@ start_for_active_sessions() {
     fi
 
     build_session_env "$user" "$runtime" "$display"
-    log_file=$(mktemp)
+    unit="officenotifications-${uid_num}.service"
 
     echo "Запуск агента для пользователя ${user} (сессия ${sid}, type=${type})..."
 
-    if command -v runuser >/dev/null 2>&1; then
-      # shellcheck disable=SC2086
-      nohup runuser -u "$user" -- $SESSION_RUN_ENV "$bin" >"$log_file" 2>&1 </dev/null &
-    elif command -v sudo >/dev/null 2>&1; then
-      # shellcheck disable=SC2086
-      nohup sudo -u "$user" -H $SESSION_RUN_ENV "$bin" >"$log_file" 2>&1 </dev/null &
+    if command -v systemd-run >/dev/null 2>&1; then
+      if ! start_agent_detached "$user" "$unit" "$bin"; then
+        echo "Не удалось запустить агента через systemd-run (пользователь ${user})." >&2
+        failed=$((failed + 1))
+        continue
+      fi
     else
-      echo "Нет runuser/sudo — не удалось запустить агента для ${user}." >&2
-      rm -f "$log_file"
+      echo "Нет systemd-run — не удалось запустить агента для ${user}." >&2
       failed=$((failed + 1))
       continue
     fi
@@ -155,13 +189,12 @@ start_for_active_sessions() {
     sleep 1
     started=$((started + 1))
 
-    if wait_registered "$user" "$log_file" "$uid_num"; then
-      rm -f "$log_file"
+    if wait_registered "$user" "$unit" "$uid_num"; then
       continue
     fi
 
+    systemctl stop "$unit" >/dev/null 2>&1 || true
     pkill -u "$uid_num" -f '/usr/bin/officenotifications' 2>/dev/null || true
-    rm -f "$log_file"
     failed=$((failed + 1))
   done <"$list_file"
 

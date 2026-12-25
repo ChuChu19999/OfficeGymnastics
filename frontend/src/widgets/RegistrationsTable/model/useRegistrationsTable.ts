@@ -129,11 +129,11 @@ export const useRegistrationsTable = () => {
       return;
     }
 
-    // antd в конце цикла sortDirections отдаёт order=null.
-    // Дефолт таблицы — last_seen_at desc: клик с descend → null → если вернуть тот же desc,
-    // кажется, что «ничего не происходит». Для активной колонки переключаем направление.
+    // antd при отмене сортировки обнуляет order, columnKey и field.
+    // Дефолт таблицы — last_seen_at desc: клик по этой колонке снимает order,
+    // и без переключения направления список остаётся тем же.
     if (single && !single.order) {
-      if (nextSortBy && nextSortBy === sortBy) {
+      if (sortBy === 'last_seen_at' && (!nextSortBy || nextSortBy === 'last_seen_at')) {
         setSortOrder(current => (current === 'desc' ? 'asc' : 'desc'));
         setPage(1);
         return;

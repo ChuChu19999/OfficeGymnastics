@@ -5,7 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Сервис уведомлений</title>
   <style>
-    /* HeliosCond подключается через Fontconfig в агенте — без file:// @font-face. */
+    @font-face {
+      font-family: HeliosCond;
+      src: url("fonts/HeliosCond-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: HeliosCond;
+      src: url("fonts/HeliosCond-Bold.ttf") format("truetype");
+      font-weight: 700;
+      font-style: normal;
+    }
     :root {
       --fly-bg: #fbfbfc;
       --fly-border: rgba(32, 33, 36, 0.14);
@@ -25,17 +36,17 @@
     html, body {
       margin: 0;
       width: 100%;
-      height: 100%;
+      height: auto;
       overflow: hidden;
-      background: transparent;
+      background: var(--fly-bg);
       font-family: HeliosCond, "DejaVu Sans", sans-serif;
     }
     .deck {
-      width: var(--stack-width);
-      height: 100%;
+      width: 100%;
+      max-width: var(--stack-width);
+      height: auto;
       display: flex;
       flex-direction: column;
-      /* flex-start: при лишней высоте окна пустота сверху, а не «поле» под карточкой. */
       justify-content: flex-start;
       padding: 0;
       background: transparent;
@@ -49,7 +60,8 @@
     .deck-bundle {
       position: relative;
       padding-top: 0;
-      overflow: hidden;
+      /* visible: иначе overflow срезает сглаживание border-radius у края окна. */
+      overflow: visible;
     }
     .deck.is-stacked .deck-bundle {
       padding-top: 10px;
@@ -66,6 +78,9 @@
     }
     .deck.is-stacked .deck-peeks {
       display: block;
+      /* Без композитора прозрачные поля стопки дают чёрные углы — заливаем фоном карточки. */
+      background: var(--fly-bg);
+      border-radius: var(--radius) var(--radius) 0 0;
     }
     .deck-peek {
       position: absolute;
@@ -105,6 +120,8 @@
       background: var(--fly-bg);
       border: 1px solid var(--fly-border);
       border-radius: var(--radius);
+      background-clip: padding-box;
+      overflow: hidden;
       opacity: 1;
       transform: translateY(0);
       transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
@@ -150,6 +167,7 @@
       flex: 1;
       min-width: 0;
       color: var(--fly-title);
+      font-family: HeliosCond, "DejaVu Sans", sans-serif;
       font-size: 14px;
       font-weight: 700;
       line-height: 1.3;
@@ -182,6 +200,7 @@
     .body {
       margin: 0;
       color: var(--fly-body);
+      font-family: HeliosCond, "DejaVu Sans", sans-serif;
       font-size: 13px;
       font-weight: 400;
       line-height: 1.4;
@@ -200,13 +219,16 @@
       padding: 0;
       background: transparent;
       color: var(--fly-action);
-      font: 700 13px HeliosCond, sans-serif;
+      font-family: HeliosCond, "DejaVu Sans", sans-serif;
+      font-size: 13px;
+      font-weight: 700;
       cursor: pointer;
       transition: color 140ms ease;
     }
     .when {
       margin: 0 0 0 auto;
       color: var(--fly-muted);
+      font-family: HeliosCond, "DejaVu Sans", sans-serif;
       font-size: 11px;
       font-weight: 400;
       line-height: 1.3;
@@ -294,8 +316,30 @@
       }
     }
 
+    function layoutWidth() {
+      return Math.round(
+        Math.max(
+          document.documentElement.clientWidth || 0,
+          window.innerWidth || 0,
+          deck.clientWidth || 0
+        )
+      );
+    }
+
+    let widthWaitTimer = null;
+
     function reportSize() {
-      /* Высота по передней карточке + кромка стопки — не по устаревшему bundle. */
+      /* Пока окно узкое, текст карточки переносится и высота взлетает до сотен пикселей. */
+      if (layoutWidth() < STACK_WIDTH - 8) {
+        if (!widthWaitTimer) {
+          widthWaitTimer = window.setTimeout(function () {
+            widthWaitTimer = null;
+            reportSize();
+          }, 40);
+        }
+        return;
+      }
+      /* Высота по передней карточке + кромка стопки — не по высоте окна. */
       const peeksH = deck.classList.contains("is-stacked") ? 10 : 0;
       const frontH = frontCardHeight();
       let contentH = frontH > 0 ? frontH + peeksH : 0;
@@ -306,6 +350,7 @@
         }
       }
       const height = Math.max(1, Math.min(contentH, maxStackHeight));
+      /* Ширина фиксированная: 100% от текущего окна нельзя слать — хост стартует с 1×1. */
       postNative("resize\t" + STACK_WIDTH + "\t" + height + "\t0");
     }
 
@@ -370,6 +415,7 @@
       }
       const id = card.getAttribute("data-id") || "";
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const last = toastList().length <= 1;
       const finish = function () {
         card.remove();
         postNative("close\t" + id);
@@ -378,6 +424,13 @@
           postNative("empty");
         }
       };
+      /* Последнюю карточку прячем сразу: иначе на Astra 1.7 остаётся чёрное окно. */
+      if (last) {
+        card.remove();
+        postNative("close\t" + id);
+        postNative("empty");
+        return;
+      }
       card.classList.remove("is-front");
       card.classList.add("is-leave");
       /* Сразу вывести следующую — колода, а не наложение двух полных карточек. */
@@ -392,6 +445,10 @@
 
     window.ogToastSetMaxHeight = function (h) {
       maxStackHeight = Math.max(160, Number(h) || 480);
+      reportSize();
+    };
+
+    window.ogToastRelayout = function () {
       reportSize();
     };
 

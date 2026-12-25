@@ -382,8 +382,8 @@ async def list_registrations(
         Query(
             description=(
                 "Поле сортировки: employee_full_name, username, employee_department, "
-                "employee_division, hostname, callback_base_url, created_at, is_active. "
-                "Иное / пустое — last_seen_at (дефолт списка)."
+                "employee_division, hostname, callback_base_url, last_seen_at, created_at, "
+                "is_active. Иное / пустое — last_seen_at (дефолт списка)."
             )
         ),
     ] = "last_seen_at",

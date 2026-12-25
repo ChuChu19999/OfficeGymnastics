@@ -19,6 +19,7 @@
   text-align: center;
   background: url('/home-background.svg') no-repeat center center;
   background-size: cover;
+  transition: left 0.28s ease-out;
 }
 
 .main-page-container.sidebar-collapsed {
@@ -26,7 +27,7 @@
 }
 
 .main-page-container.sidebar-expanded {
-  left: 200px;
+  left: 220px;
 }
 
 .welcome-content {

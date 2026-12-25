@@ -29,6 +29,7 @@ _SORTABLE_FIELDS = frozenset(
         "employee_division",
         "hostname",
         "callback_base_url",
+        "last_seen_at",
         "created_at",
         "is_active",
     }

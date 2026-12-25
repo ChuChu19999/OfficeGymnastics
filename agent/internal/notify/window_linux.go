@@ -3,7 +3,7 @@
 package notify
 
 /*
-#cgo pkg-config: gtk+-3.0 fontconfig webkit2gtk-4.0
+#cgo pkg-config: gtk+-3.0 fontconfig webkit2gtk-4.0 x11
 #include "gtk_toast.h"
 #include <stdlib.h>
 */

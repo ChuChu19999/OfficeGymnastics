@@ -37,12 +37,6 @@
   max-width: 75px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-wrapper {
-    transition: none;
-  }
-}
-
 .sidebar-wrapper .content {
   display: flex;
   flex-direction: column;

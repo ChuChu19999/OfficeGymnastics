@@ -127,13 +127,19 @@ npm run fix
 
 ### Сборка и установка агента
 
+Один `.deb` ставится на Astra Linux 1.7 и 1.8. Собирать нужно на **Astra 1.7**: бинарник линкуется с glibc и WebKitGTK машины сборки, пакет с 1.8 на 1.7 не запустится. Нужны Go 1.22+, `libwebkit2gtk-4.0-dev` и WebKitGTK не ниже 2.40.
+
+Установка — одна команда. Apt ставит пакет и недостающие библиотеки, переустанавливает ту же версию и при необходимости ставит более старую поверх более новой. Старое имя `officegymnastics` снимается самим пакетом (`Conflicts`/`Replaces`). После установки агент запускается сам.
+
 ```bash
 cd agent
-sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev pkg-config   # или libwebkit2gtk-4.1-dev
+sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev pkg-config build-essential binutils
 chmod +x build.sh
 ./build.sh
-sudo apt-get install -y ./packages/officenotifications_1.0.0_amd64.deb
+sudo apt-get install -y --reinstall --allow-downgrades ./packages/officenotifications_1.0.0_amd64.deb
 ```
+
+Поставить другой файл: `sudo apt-get install -y --reinstall --allow-downgrades ./packages/<имя>.deb`.
 
 Проверка GUI без API: `officenotifications -once`.
 

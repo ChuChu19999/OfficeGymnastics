@@ -1,0 +1,27 @@
+#!/bin/sh
+set -e
+
+# Разрешить установку только на Astra Linux 1.7 и 1.8.
+check_astra_version() {
+  if [ ! -f /etc/astra_version ]; then
+    echo "Пакет ставится только на Astra Linux 1.7 или 1.8 (нет /etc/astra_version)." >&2
+    exit 1
+  fi
+
+  version=$(tr -d '[:space:]' </etc/astra_version)
+  case "$version" in
+    1.7|1.7.*|1.8|1.8.*)
+      echo "Astra Linux ${version}: установка разрешена."
+      ;;
+    *)
+      echo "Неподдерживаемая версия Astra Linux: ${version}. Нужна 1.7 или 1.8." >&2
+      exit 1
+      ;;
+  esac
+}
+
+case "$1" in
+  install|upgrade)
+    check_astra_version
+    ;;
+esac
